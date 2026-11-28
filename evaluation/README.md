@@ -9,6 +9,7 @@ EI-Eval is the project’s reproducible evaluation suite. It separates coding-ag
 | [Public benchmark attempt receipts](terminal-subset-results.json) and [verifier controls](terminal-subset-control.json) | Download three pinned upstream files and run the original CSV assertions inside the WSL sandbox. |
 | [v0.2 protocol](v02/PROTOCOL.md), [offline preflight](v02/preflight-results.json), [release controls](v02/release-controls.json) and [adapter check](v02/adapter-check.json) | Reproduce the six mutation-checked tasks, two release fixtures and credential-free Native/Full transport checks. |
 | [v0.1 artifact replay](v02/v01-replay.json) | Regrade seven published artifacts with the frozen v0.1 verifier in an isolated process. |
+| [Native Codex Integration smoke pair](REPORT.md#v02-native-codex-integration-smoke-pair) | Read the paired artifact verdicts, actual workflow invocation, and observed resource use. |
 
 ## Reproduce the analysis
 
@@ -44,7 +45,7 @@ The legacy controls replay trusted fixtures only. The terminal preflight downloa
 | Item | Status | Next start condition |
 | --- | --- | --- |
 | Track A controlled harness | Offline checks complete. All 12 public microbenchmark slots remain unrun. | Provide an authorized model and budget for one matched smoke pair. Use its evidence to set a common pilot budget. Freeze the private holdout before formal comparisons. |
-| Track B native product evaluation | v0.1 evidence frozen. Revised model trials remain unrun. | Use a supported native-agent isolation environment and a separate protocol to test inheritance, natural Skill selection and task outcomes. |
+| Track B native product evaluation | Exploratory Integration pair completed. Both artifacts passed and Full invoked the installed workflow without an extra prompt. | Broader native-agent comparisons remain open. Freeze a separate common budget and protocol before confirmation runs. |
 | Hosted evaluation isolation | Environment blocked by the GitHub runner network namespace probe | Run the checked-in commands in local Linux/WSL or on a suitably isolated approved runner. |
 | WSL-adapted Terminal-Bench model score | Blocked in v0.1 | Use a safe live adapter and available model quota under a new run ID. |
 | Official Terminal-Bench, SkillsBench and SWE-bench Pro V2 results | Not run | Set up a supported isolated Harbor environment and agree the budget. Use the respective pinned data and official protocol. |

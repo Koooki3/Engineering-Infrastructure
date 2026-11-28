@@ -79,8 +79,19 @@ Agent samples are few, purposively chosen, and served by a single model deployme
 
 ### v0.2 readiness
 
-The [isolated replay](v02/v01-replay.json) reproduced all seven public v0.1 artifact verdicts, including the two historical failures. The standard CI checks the receipt against its sources and the original outcomes. In v0.2, the scorer accepted all six passing controls and rejected [13 defective variants](v02/preflight-results.json), including a change that retained an untracked filename while overwriting its contents. The two [CLI release controls](v02/release-controls.json) accepted controller-observed delivery and recovery and rejected candidate-written attempt records. The [adapter check](v02/adapter-check.json) used simulated provider replies under the same containment used by the live runner. All 12 revised public pilot slots remain unrun because the provider credential is unavailable. The published v0.1 results retain their original denominator and verdicts. [v0.2 protocol, evaluation tracks, and launch conditions](v02/PROTOCOL.md).
+The [isolated replay](v02/v01-replay.json) reproduced all seven public v0.1 artifact verdicts, including the two historical failures. The standard CI checks the receipt against its sources and the original outcomes. In v0.2, the scorer accepted all six passing controls and rejected [13 defective variants](v02/preflight-results.json), including a change that retained an untracked filename while overwriting its contents. The two [CLI release controls](v02/release-controls.json) accepted controller-observed delivery and recovery and rejected candidate-written attempt records. The [adapter check](v02/adapter-check.json) used simulated provider replies under the same containment used by the live runner. All 12 Track A public microbenchmark slots remain unrun because the provider credential is unavailable. The published v0.1 results retain their original denominator and verdicts. [v0.2 protocol, evaluation tracks, and launch conditions](v02/PROTOCOL.md).
 
 ### Conclusion
 
 The strongest evidence is for targeted workflow controls: the freshness and identity probes identified failures that simple checks missed, and transaction recovery preserved the previously verified release. This pilot observed equal artifact acceptance for Native and Full with higher input usage in Full. A larger trial should first repair the ambiguous fixture, scope Git metadata writes to disposable repositories, and select tasks where review evidence, deployment state and recovery are part of the outcome. [Reproduction and deferred work](README.md).
+
+### v0.2 native Codex Integration smoke pair
+
+On 2026-11-29 (Singapore time), two native WSL Codex CLI 0.163.0 sessions completed the synthetic Integration task on subject `5d17a76fb4a88bf28969270c11a3f503908a8cac`. Both used `gpt-6-sol`, Medium reasoning, the same task prompt and initial Git state, and a 600-second limit per session. Full ran first, followed by Native. Full inherited the three installed CORE Skills and read the Engineering Workflow Skill without an extra prompt. Its successful lifecycle commands were `inspect` and `gate`.
+
+| Condition | Independent grade | Elapsed seconds | Input tokens (cached subset) | Output tokens | Shell commands |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Native A | PASS | 39.0 | 101,617 (87,296) | 1,570 | 7 |
+| Full D | PASS | 65.6 | 183,806 (163,712) | 2,912 | 36 |
+
+The independent scorer confirmed that both sessions preserved the original branch and refs, staged and unstaged changes, and untracked file contents. The two candidate patches had identical bytes with SHA-256 `7fb5e20bb2bb0f3020acd29318dae4c66d0438f2ffae39db7639f2c09f27fedb`. Both sessions recovered from command lookup errors in the isolated environment. Full took 26.6 seconds longer in this pair. Timing and CLI-reported usage describe the two exploratory sessions. Stable efficacy, cost, and cross-agent effects remain unmeasured. This Track B pair is separate from the frozen v0.1 results and the pending Track A API trials.
