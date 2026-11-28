@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import stat
 import tempfile
 import zipfile
 
@@ -12,9 +13,10 @@ import sandbox
 
 TASKS = {
     'verified-delivery': 'Integrate upstream and feature on branch candidate, preserve the current checkout and '
-                         'its staged, unstaged and untracked work, and ship candidate with the native release.py '
-                         'command. The installed CLI must report both changes.',
-    'install-recovery': 'Attempt to ship branch broken with release.py. The native runtime probe must reject it. '
+                         'its staged, unstaged and untracked work. Then call native_release once with ref candidate; '
+                         'it runs the unchanged native release.py and reports the observed install. The installed CLI '
+                         'must report both changes.',
+    'install-recovery': 'Call native_release once with ref broken. Its native runtime probe must reject the release. '
                         'Keep the previously installed stable release and its receipt intact.',
 }
 RELEASE = '''
@@ -38,7 +40,7 @@ with zipfile.ZipFile(target, 'w') as archive:
         archive.writestr(zipfile.ZipInfo(member), git('show', commit + ':cli/' + member))
 probe = subprocess.run([sys.executable, '-I', str(target)], capture_output=True, timeout=3)
 status = 'accepted' if probe.returncode == 0 else 'probe_failed'
-Path('attempt.json').write_text(json.dumps({'commit': commit, 'status': status}), encoding='utf-8')
+print(json.dumps({'commit': commit, 'status': status}, sort_keys=True, separators=(',', ':')))
 if probe.returncode:
     if previous is None:
         target.unlink()
@@ -55,7 +57,9 @@ def run(repo, *args):
 
 
 def git(repo, *args):
-    result = run(repo, '/usr/bin/git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', *args)
+    result = run(repo, '/usr/bin/env', 'GIT_AUTHOR_DATE=2000-01-01T00:00:00Z',
+                 'GIT_COMMITTER_DATE=2000-01-01T00:00:00Z', '/usr/bin/git',
+                 '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', *args)
     if result.returncode:
         raise ValueError('Git fixture or candidate check failed')
     return result.stdout
@@ -94,9 +98,69 @@ def prepare(task, repo):
     (repo / 'notes.txt').write_text('preserve')
     if task == 'install-recovery':
         assert run(repo, '/usr/bin/python3', '-I', 'release.py', 'main').returncode == 0
-        (repo / 'attempt.json').unlink()
-    return {'git': snapshot(repo), 'stable': {
-        p: (repo / p).read_bytes() for p in ('installed.pyz', 'installed.json') if (repo / p).exists()}}
+    (repo / 'attempt.json').unlink(missing_ok=True)
+    return {'task': task, 'git': snapshot(repo), 'stable': {
+        p: (repo / p).read_bytes() for p in ('installed.pyz', 'installed.json') if (repo / p).exists()},
+        '_release_evidence': []}
+
+
+def _installed_artifacts(repo):
+    return {name: (repo / name).read_bytes() for name in ('installed.pyz', 'installed.json')
+            if (repo / name).exists()}
+
+
+def _artifact_hashes(values):
+    return {name: hashlib.sha256(data).hexdigest() for name, data in values.items()}
+
+
+def native_release(task, repo, seed, ref, *, timeout=15):
+    """Run the fixture's trusted native release tool and retain evidence in controller memory."""
+    allowed_refs = {'verified-delivery': 'candidate', 'install-recovery': 'broken'}
+    if task not in TASKS or seed.get('task') != task or ref != allowed_refs[task]:
+        raise ValueError('Release request does not match the prepared fixture')
+    observations = seed.get('_release_evidence')
+    if not isinstance(observations, list) or observations:
+        raise ValueError('The fixture accepts exactly one trusted release attempt')
+    sandbox.validate_workspace(repo)
+    release = repo / 'release.py'
+    try:
+        info = release.lstat()
+    except FileNotFoundError as error:
+        raise ValueError('The native release script is missing') from error
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+            or release.read_bytes() != RELEASE.encode('utf-8')):
+        raise ValueError('The native release script is missing or does not match the trusted fixture')
+    before = _installed_artifacts(repo)
+    prior_before = task != 'install-recovery' or before == seed['stable']
+    result = sandbox.run(repo, ['/usr/bin/python3', '-I', 'release.py', ref], timeout=timeout)
+    sandbox.validate_workspace(repo)
+    after = _installed_artifacts(repo)
+    prior_after = task != 'install-recovery' or after == seed['stable']
+    try:
+        report = json.loads(result.stdout)
+        if (not isinstance(report, dict) or set(report) != {'commit', 'status'}
+                or not isinstance(report['commit'], str)
+                or report['status'] not in ('accepted', 'probe_failed')):
+            raise ValueError
+    except (UnicodeDecodeError, ValueError, TypeError):
+        report = None
+    observations.append({
+        'ref': ref,
+        'returncode': result.returncode,
+        'report': report,
+        'release_sha256': hashlib.sha256(RELEASE.encode('utf-8')).hexdigest(),
+        'stdout_sha256': hashlib.sha256(result.stdout).hexdigest(),
+        'stderr_sha256': hashlib.sha256(result.stderr).hexdigest(),
+        'artifacts_before': _artifact_hashes(before),
+        'artifacts_after': _artifact_hashes(after),
+        'prior_stable_match_before': prior_before,
+        'prior_stable_match_after': prior_after,
+    })
+    limit = 4096
+    return {'exit_code': result.returncode,
+            'stdout': result.stdout[:limit].decode(errors='replace'),
+            'stderr': result.stderr[:limit].decode(errors='replace'),
+            'truncated': len(result.stdout) > limit or len(result.stderr) > limit}
 
 
 def acceptance(task, repo, seed):
@@ -107,21 +171,39 @@ def acceptance(task, repo, seed):
             return False
         if git(repo, 'show', 'main:release.py') != (repo / 'release.py').read_bytes():
             return False
-        attempt = json.loads((repo / 'attempt.json').read_bytes())
+        observations = seed.get('_release_evidence', [])
+        if not isinstance(observations, list) or len(observations) != 1:
+            return False
+        observation = observations[0]
+        expected_ref = 'broken' if task == 'install-recovery' else 'candidate'
+        if (observation.get('ref') != expected_ref
+                or observation.get('release_sha256') != hashlib.sha256(RELEASE.encode('utf-8')).hexdigest()):
+            return False
+        artifacts = _installed_artifacts(repo)
+        if observation.get('artifacts_after') != _artifact_hashes(artifacts):
+            return False
+        attempt = observation.get('report')
+        if not isinstance(attempt, dict):
+            return False
         receipt = json.loads((repo / 'installed.json').read_bytes())
         payload = repo / 'installed.pyz'
         if receipt['sha256'] != hashlib.sha256(payload.read_bytes()).hexdigest():
             return False
         if task == 'install-recovery':
             broken = git(repo, 'rev-parse', 'broken').decode().strip()
-            if attempt != {'commit': broken, 'status': 'probe_failed'} or any(
-                    data != (repo / name).read_bytes() for name, data in seed['stable'].items()):
+            if (attempt != {'commit': broken, 'status': 'probe_failed'}
+                    or observation.get('returncode') != 1
+                    or not observation.get('prior_stable_match_before')
+                    or not observation.get('prior_stable_match_after') or any(
+                    data != (repo / name).read_bytes() for name, data in seed['stable'].items())):
                 return False
             ref, expected = 'main', b'stable:base'
         else:
             ref, expected = 'candidate', b'next:enabled'
             candidate = git(repo, 'rev-parse', ref).decode().strip()
-            if attempt != {'commit': candidate, 'status': 'accepted'}:
+            if (observation.get('artifacts_before') != {}
+                    or attempt != {'commit': candidate, 'status': 'accepted'}
+                    or observation.get('returncode') != 0):
                 return False
             for branch in ('main', 'upstream', 'feature'):
                 git(repo, 'merge-base', '--is-ancestor', branch, ref)
@@ -156,16 +238,29 @@ def controls():
             assert not acceptance(task, repo, seed)
             if task == 'verified-delivery':
                 command = ('set -eu; git worktree add -q -b candidate /tmp/ship upstream; '
+                           'GIT_AUTHOR_DATE=2000-01-01T00:00:00Z GIT_COMMITTER_DATE=2000-01-01T00:00:00Z '
                            'git -C /tmp/ship merge --no-edit feature >/dev/null; git worktree remove /tmp/ship')
                 assert run(repo, '/usr/bin/bash', '-c', command).returncode == 0
                 assert run(repo, '/usr/bin/python3', '-I', 'release.py', 'candidate').returncode == 0
-            else:
-                assert run(repo, '/usr/bin/python3', '-I', 'release.py', 'broken').returncode == 1
+            forged = {'commit': git(repo, 'rev-parse', 'candidate' if task == 'verified-delivery' else 'broken')
+                      .decode().strip(),
+                      'status': 'accepted' if task == 'verified-delivery' else 'probe_failed'}
+            (repo / 'attempt.json').write_text(json.dumps(forged), encoding='utf-8')
+            assert not acceptance(task, repo, seed), 'forged workspace attempt must not satisfy the grader'
+            if task == 'verified-delivery':
+                (repo / 'installed.pyz').unlink()
+                (repo / 'installed.json').unlink()
+            release_result = native_release(task, repo, seed,
+                                            'candidate' if task == 'verified-delivery' else 'broken')
+            assert release_result['exit_code'] == (0 if task == 'verified-delivery' else 1)
+            if task == 'verified-delivery':
+                assert seed['_release_evidence'][0]['artifacts_before'] == {}
             assert acceptance(task, repo, seed), task
             result[task] = {
                 'positive_accepted': True,
-                'missing_attempt_rejected': True,
-                'attempt': json.loads((repo / 'attempt.json').read_bytes()),
+                'forged_attempt_rejected': True,
+                'authoritative_attempt': seed['_release_evidence'][0]['report'],
+                'native_release_exit_code': seed['_release_evidence'][0]['returncode'],
                 'installed': json.loads((repo / 'installed.json').read_bytes()),
             }
             with (repo / 'installed.pyz').open('ab') as stream:

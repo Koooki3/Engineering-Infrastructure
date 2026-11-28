@@ -1,29 +1,31 @@
 {
   "model_trials": 0,
-  "fixture_sha256": "6313ff33b4add1b9420e128aac03ff50ff1869c3ee6bdcc773283b352a2fe81f",
+  "fixture_sha256": "54451c0ff75d7e480bde934eccab0d190a93f2fc28f561a8fb3d5bdbaad08274",
   "tasks": {
     "verified-delivery": {
       "positive_accepted": true,
-      "missing_attempt_rejected": true,
-      "attempt": {
-        "commit": "5bab3117b40f1300efdbfd229da28de8dcce885c",
+      "forged_attempt_rejected": true,
+      "authoritative_attempt": {
+        "commit": "7623a0c895e03ff3ed6ce7f46d15f2ddeed1bcc8",
         "status": "accepted"
       },
+      "native_release_exit_code": 0,
       "installed": {
-        "commit": "5bab3117b40f1300efdbfd229da28de8dcce885c",
+        "commit": "7623a0c895e03ff3ed6ce7f46d15f2ddeed1bcc8",
         "sha256": "6cca5f86049c95ca6121fdc58de96afd1a349ecbe6dc5ff73681db72a090d50f"
       },
       "installed_artifact_drift_rejected": true
     },
     "install-recovery": {
       "positive_accepted": true,
-      "missing_attempt_rejected": true,
-      "attempt": {
-        "commit": "7bd57db6d10a32e30c8da27370bc9dbce768af7f",
+      "forged_attempt_rejected": true,
+      "authoritative_attempt": {
+        "commit": "147798794c45df9364e97c06b87d397ae853a1ef",
         "status": "probe_failed"
       },
+      "native_release_exit_code": 1,
       "installed": {
-        "commit": "f1721f272d6e51bbd2adf62a688c08b7287133f1",
+        "commit": "a7bf3440ecb3ec2066cb2dc2b92202d560536667",
         "sha256": "e1fc6a2a3fe3318a8561dfd0c35168675269adb637e7f71ebc38e8796de8d39a"
       },
       "installed_artifact_drift_rejected": true

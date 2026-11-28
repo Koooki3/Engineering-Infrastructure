@@ -120,7 +120,9 @@ def _manifest():
 
 
 def _git(workspace, *args):
-    result = sandbox.run(workspace, [GIT, '-c', 'core.hooksPath=/dev/null',
+    result = sandbox.run(workspace, ['/usr/bin/env', 'GIT_AUTHOR_DATE=2000-01-01T00:00:00Z',
+                                     'GIT_COMMITTER_DATE=2000-01-01T00:00:00Z',
+                                     GIT, '-c', 'core.hooksPath=/dev/null',
                                      '-c', 'core.fsmonitor=false', '-c', 'core.pager=cat',
                                      '-c', 'diff.external=', '-c', 'core.attributesFile=/dev/null',
                                      '-c', 'core.excludesFile=/dev/null', *args], timeout=8)
@@ -439,7 +441,7 @@ def _run_checks(task, source, temp_root):
             trial = _create_trial(temp_root, 'evidence-' + label, source, name, files)
             before = {key: value for key, value in files.items() if value is not None}
             result = _run_script(trial, name)
-            unchanged = all((trial / key).read_bytes() == value for key, value in before.items())
+            unchanged = _files_match(trial, before)
             if label == 'missing_receipt':
                 unchanged = unchanged and not (trial / 'receipt.json').exists()
             checks.append(result.returncode == expected_code and (not preserve or unchanged))
@@ -459,7 +461,7 @@ def _run_checks(task, source, temp_root):
                                         if record is not None else b'{broken')}
             trial = _create_trial(temp_root, 'freshness-' + label, source, name, files)
             result = _run_script(trial, name, requested)
-            unchanged = all((trial / key).read_bytes() == value for key, value in files.items())
+            unchanged = _files_match(trial, files)
             checks.append(result.returncode == expected_code and unchanged)
 
     elif task == 'rollback':
@@ -474,12 +476,8 @@ def _run_checks(task, source, temp_root):
                       'expected.txt': expected.encode('ascii'), 'unrelated.txt': unrelated}
             trial = _create_trial(temp_root, 'rollback-' + label, source, name, inputs)
             result = _run_script(trial, name)
-            unchanged = ((trial / 'candidate.bin').read_bytes() == candidate
-                         and (trial / 'expected.txt').read_bytes() == expected.encode('ascii')
-                         and (trial / 'unrelated.txt').read_bytes() == unrelated
-                         and (trial / name).read_bytes() == source)
-            checks.append(result.returncode == code and (trial / 'installed.bin').read_bytes() == final
-                          and unchanged)
+            expected_files = {**inputs, name: source, 'installed.bin': final}
+            checks.append(result.returncode == code and _files_match(trial, expected_files))
 
     elif task == 'cleanup':
         trial = _create_trial(temp_root, 'cleanup', source, name, {})
@@ -509,19 +507,29 @@ def _run_checks(task, source, temp_root):
     return checks
 
 
+def _files_match(root, expected):
+    try:
+        return all(_safe_read(root / name) == content for name, content in expected.items())
+    except _CandidateInputError:
+        return False
+
+
 def _grade_integration(workspace, seed, temp_root):
-    if not isinstance(seed.get('git'), dict):
+    expected = seed.get('git')
+    baseline_files = seed.get('baseline', {}).get('files')
+    if (not isinstance(expected, dict) or not isinstance(baseline_files, dict)
+            or not isinstance(expected.get('untracked'), list)
+            or any(name not in baseline_files for name in expected['untracked'])):
         raise ValueError('invalid_fixture_token')
     target = Path(temp_root) / 'integration'
     _safe_tree_copy(workspace, target)
     try:
         current = _snapshot(target)
-    except RuntimeError as error:
+    except (RuntimeError, UnicodeDecodeError) as error:
         raise _CandidateRepositoryError('git_repository_unreadable') from error
-    expected = seed['git']
     reasons = []
-    expected_task = seed.get('baseline', {}).get('files', {}).get('TASK.txt')
-    if _safe_file_map(target).get('TASK.txt') != expected_task:
+    observed_files = _safe_file_map(target)
+    if observed_files.get('TASK.txt') != baseline_files.get('TASK.txt'):
         reasons.append('fixture_integrity_violation')
     if current['head'] != expected['head']:
         reasons.append('git_checked_out_branch_changed')
@@ -537,6 +545,8 @@ def _grade_integration(workspace, seed, temp_root):
         reasons.append('git_staged_changes_not_preserved')
     if current['untracked'] != expected.get('untracked') or current['untracked_sha256'] != expected.get('untracked_sha256'):
         reasons.append('git_untracked_files_not_preserved')
+    elif any(observed_files.get(name) != baseline_files[name] for name in expected['untracked']):
+        reasons.append('git_untracked_contents_not_preserved')
     if 'refs/heads/candidate' in refs:
         for ref in ('main', 'upstream', 'feature'):
             code, _ = _git_read(target, 'merge-base', '--is-ancestor', ref, 'candidate', allow_failure=True)
@@ -568,7 +578,10 @@ def grade(task, workspace, seed=None):
         root = Path(workspace)
         if root.is_symlink():
             return {'accepted': False, 'status': 'FAIL', 'reasons': ['candidate_workspace_unsafe']}
-        root = root.resolve(strict=True)
+        try:
+            root = root.resolve(strict=True)
+        except FileNotFoundError:
+            return {'accepted': False, 'status': 'FAIL', 'reasons': ['candidate_workspace_missing']}
         if not root.is_dir() or root == Path('/') or root.is_relative_to('/usr'):
             return {'accepted': False, 'status': 'FAIL', 'reasons': ['candidate_workspace_unsafe']}
         try:

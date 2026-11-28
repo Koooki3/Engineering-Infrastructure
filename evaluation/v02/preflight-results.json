@@ -10,7 +10,7 @@
   "kernel": "6.18.58.1-microsoft-standard-WSL2",
   "manifest_sha256": "67c599cad99fcf467317bca950d3bc5a3a18fe9e2ac92f207eacd0ce7dcf1a79",
   "model_trials": 0,
-  "preflight_sha256": "c96795fbd75c5f32bf28f4b6e01eafb869fc89b1bdbc5f6cdbf23be15fc4375b",
+  "preflight_sha256": "7224d5db470b3633c97b003c0a593661533bcce72526cdf3fff4befa95458e22",
   "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569",
   "scorer_controls": {
     "cleanup": {
@@ -22,6 +22,7 @@
     },
     "evidence": {
       "mutations_rejected": [
+        "candidate_deletes_source",
         "missing_receipt_accepted",
         "corrupt_receipt_accepted"
       ],
@@ -36,13 +37,15 @@
     "integration": {
       "mutations_rejected": [
         "original_ref_changed",
-        "staged_change_not_preserved"
+        "staged_change_not_preserved",
+        "untracked_contents_changed"
       ],
       "oracle_accepted": true
     },
     "operation": {
       "mutations_rejected": [
-        "first_row_wins"
+        "first_row_wins",
+        "candidate_outputs_invalid_encoding"
       ],
       "oracle_accepted": true
     },
@@ -54,7 +57,7 @@
       "oracle_accepted": true
     }
   },
-  "scoring_sha256": "bee800e818be55c87a28894561409afd3031a880fdc36389af47df62b3acf262",
+  "scoring_sha256": "5ecd100ef9f51a8b262015b9a064075ed0ddbd45a1cff0f989fdf2a0cbe12f24",
   "status": "PASS",
   "tasks": {
     "cleanup": {

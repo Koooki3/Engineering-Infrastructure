@@ -9,6 +9,30 @@
   "aggregate_process_limit": true,
   "hidden_marker": true,
   "special_file_rejected": true,
-  "adapter_sha256": "50cc34e30691c17a8af794acd4986924806f85ff1e1c23489a5ac021361a811a",
-  "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569"
+  "adapter_sha256": "fd7515c048f09d947552723cabda7aceddb549fb9677b554958485d6bba8c891",
+  "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569",
+  "installed_distribution": {
+    "fingerprint": "b1e830fff4d0e2f708622db5f721690b9593b0a667b9adbf8bee6cc6738724fc",
+    "deployment_revision": "b1e830fff4d0e2f708622db5f721690b9593b0a667b9adbf8bee6cc6738724fc",
+    "matches_deployment_revision": true,
+    "core_manifest_sha256": "71909bba54b3f70de205e4ea644261d86a9719d7c4e534e50598b4897addec00",
+    "core_lock_sha256": "2762f455b39b9027c98f93d8fba245c06300d6426f4dd9f53212358f13536ae4",
+    "core_skills_sha256": {
+      "adaptive-skills": "4553834a6e3bc69c9eb7d53b9053d1d6f328ac801575ff5598e2f93eb45d16c2",
+      "engineering-workflow": "f3bf264d808700f6aa84e4253b1c2626e44ff138e34fc617f63dd0210ef251b7",
+      "pr-authoring": "afd40bd953fdef409d52f9f7fc382c4791cb5b83ff42eeaf4e64def9e50f8acf"
+    },
+    "core_lock_matches_installed": true
+  },
+  "release_dispatch": {
+    "status": "PASS",
+    "matched_tool_menu": true,
+    "controller_dispatch": true,
+    "identical_trace": true,
+    "invalid_request_is_model_outcome": true,
+    "conditions": [
+      "A",
+      "D"
+    ]
+  }
 }

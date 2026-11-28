@@ -43,7 +43,9 @@ The legacy controls replay trusted fixtures only. The terminal preflight downloa
 
 | Item | Status | Next start condition |
 | --- | --- | --- |
-| Revised A/D pilot, repetitions and Workflow-only C | Offline checks complete. All 12 public slots remain unrun. | Supply an authorized provider credential and budget for a public smoke pilot. Freeze the private holdout before formal comparisons. |
+| Track A controlled harness | Offline checks complete. All 12 public microbenchmark slots remain unrun. | Provide an authorized model and budget for one matched smoke pair. Use its evidence to set a common pilot budget. Freeze the private holdout before formal comparisons. |
+| Track B native product evaluation | v0.1 evidence frozen. Revised model trials remain unrun. | Use a supported native-agent isolation environment and a separate protocol to test inheritance, natural Skill selection and task outcomes. |
+| Hosted evaluation isolation | Environment blocked by the GitHub runner network namespace probe | Run the checked-in commands in local Linux/WSL or on a suitably isolated approved runner. |
 | WSL-adapted Terminal-Bench model score | Blocked in v0.1 | Use a safe live adapter and available model quota under a new run ID. |
 | Official Terminal-Bench, SkillsBench and SWE-bench Pro V2 results | Not run | Set up a supported isolated Harbor environment and agree the budget. Use the respective pinned data and official protocol. |
 | New real-project repair acceptance and F09 remediation | Direct regression covers rejection of the drifted Verify state and recovery. | Run a separately frozen real-project evaluation of the historical failed pair. |

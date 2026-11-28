@@ -1,6 +1,7 @@
 """Publish allowlisted pilot evidence, summarize outcomes, or render the result figure."""
 
 import argparse
+import ast
 import hashlib
 import json
 import math
@@ -106,6 +107,50 @@ def summary(data):
     return {'groups': groups, 'paired': pairs, 'completion': completion}
 
 
+def check_replay(folder, data, artifacts, receipts):
+    evidence = folder / 'v01-evidence'
+    source = folder / 'v02'
+    replay = json.loads((source / 'v01-replay.json').read_bytes())
+    assert replay['schema'] == 1 and replay['subject_commit'] == data['metadata']['subject']
+    assert replay['frozen_runner'] == {'git_blob_oid': FROZEN_V01_RUNNER, 'sha256': data['metadata']['runner_sha256']}
+    hashes = replay['source_hashes']
+    replay_source = (source / 'replay_v01.py').read_bytes()
+    embedded = next(ast.literal_eval(node.value) for node in ast.parse(replay_source).body
+                    if isinstance(node, ast.Assign)
+                    and any(isinstance(target, ast.Name) and target.id == 'GRADE_SOURCE' for target in node.targets))
+    for name, contents in (('replay', replay_source), ('grader', embedded.encode('utf-8')),
+                           ('manifest', (evidence / 'manifest.json').read_bytes()),
+                           ('sandbox', (source / 'sandbox.py').read_bytes())):
+        assert hashlib.sha256(contents).hexdigest() == hashes[name + '_sha256']
+    expected = {item['id']: item for item in artifacts['artifacts']}
+    rows = replay['replays']
+    assert len(rows) == len(expected) == len({row['id'] for row in rows})
+    passes = patches = 0
+    fields = ('status', 'oracle_pass', 'exit_code', 'verifier_error', 'git_diff_sha256')
+    for row in rows:
+        trial = row['id']
+        original, item, observed = receipts[trial], expected[trial], row['replay']
+        assert (row['condition'], row['task']) == (original['condition'], original['task'])
+        assert (row['artifact_file'], row['artifact_sha256']) == (item['file'], item['sha256'])
+        assert row['original'] == {field: original[field] for field in fields}
+        assert all(observed[field] == original[field] for field in fields if field != 'exit_code')
+        assert all(row[key] is True for key in ('matches_original_status', 'matches_original_judgement',
+                                                'verifier_error_matches', 'diff_hash_matches_original'))
+        assert all(re.fullmatch(r'[a-f0-9]{64}', observed[key]) for key in ('input_sha256', 'target_sha256'))
+        passes += observed['status'] == 'PASS'
+        if item['file'].endswith('.patch'):
+            assert row['patch_matches_replayed_diff'] is True and observed['git_diff_sha256'] == item['sha256']
+            patches += 1
+        else:
+            assert observed['target_sha256'] == item['sha256']
+    assert replay['summary'] == {
+        'artifacts_replayed': len(rows), 'replay_passes': passes,
+        'judgements_matching_original': len(rows), 'statuses_matching_original': len(rows),
+        'verifier_error_fields_matching': len(rows), 'diff_hashes_matching_original': len(rows),
+        'patches_matching_replayed_git_diff': patches, 'status': 'PASS',
+    }
+
+
 def check_frozen(data, result, folder):
     root = folder.parent
     runner = subprocess.check_output(['git', 'cat-file', 'blob', FROZEN_V01_RUNNER], cwd=root)
@@ -126,6 +171,7 @@ def check_frozen(data, result, folder):
         expected = row['git_diff_sha256'] if file.endswith('.patch') else row['artifacts']['PR.md']
         assert hashlib.sha256((evidence / file).read_bytes()).hexdigest() == item['sha256'] == expected
     assert len(names) == 7
+    check_replay(folder, data, artifacts, receipts)
 
     preflight_dir = folder / 'v02'
     preflight = json.loads((preflight_dir / 'preflight-results.json').read_bytes())

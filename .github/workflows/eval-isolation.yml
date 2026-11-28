@@ -25,6 +25,17 @@ jobs:
             exit 1
           fi
           python3 -B evaluation/v02/preflight.py
-          python3 -B evaluation/v02/project_fixture.py
+          python3 -B evaluation/v02/project_fixture.py > "$RUNNER_TEMP/ei-release-controls.json"
+          diff -u evaluation/v02/release-controls.json "$RUNNER_TEMP/ei-release-controls.json"
           python3 -B evaluation/v02/replay_v01.py --out "$RUNNER_TEMP/ei-v01-replay.json"
-          python3 -B -c 'import json, sys; receipt = json.load(open(sys.argv[1])); assert receipt["summary"]["status"] == "PASS"' "$RUNNER_TEMP/ei-v01-replay.json"
+          python3 -B - "$RUNNER_TEMP/ei-v01-replay.json" <<'PY'
+          import json
+          import sys
+          from pathlib import Path
+
+          fresh = json.loads(Path(sys.argv[1]).read_bytes())
+          published = json.loads(Path('evaluation/v02/v01-replay.json').read_bytes())
+          assert fresh['summary']['status'] == 'PASS'
+          for field in ('source_hashes', 'summary', 'replays'):
+              assert fresh[field] == published[field], field
+          PY

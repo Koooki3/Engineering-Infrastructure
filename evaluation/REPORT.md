@@ -79,7 +79,7 @@ Agent samples are few, purposively chosen, and served by a single model deployme
 
 ### v0.2 readiness
 
-The [isolated replay](v02/v01-replay.json) reproduced all seven public v0.1 artifact verdicts, including the two historical failures. In v0.2, the scorer accepted all six passing controls and rejected ten plausible defective variants. Two working CLI fixtures also exercised release identity and recovery. The [adapter check](v02/adapter-check.json) used simulated provider replies under the same containment used by the live runner. All 12 revised public pilot slots remain unrun because the provider credential is unavailable. The published v0.1 results retain their original denominator and verdicts. [v0.2 protocol and launch conditions](v02/PROTOCOL.md).
+The [isolated replay](v02/v01-replay.json) reproduced all seven public v0.1 artifact verdicts, including the two historical failures. The standard CI checks the receipt against its sources and the original outcomes. In v0.2, the scorer accepted all six passing controls and rejected [13 defective variants](v02/preflight-results.json), including a change that retained an untracked filename while overwriting its contents. The two [CLI release controls](v02/release-controls.json) accepted controller-observed delivery and recovery and rejected candidate-written attempt records. The [adapter check](v02/adapter-check.json) used simulated provider replies under the same containment used by the live runner. All 12 revised public pilot slots remain unrun because the provider credential is unavailable. The published v0.1 results retain their original denominator and verdicts. [v0.2 protocol, evaluation tracks, and launch conditions](v02/PROTOCOL.md).
 
 ### Conclusion
 

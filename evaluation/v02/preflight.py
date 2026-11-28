@@ -257,8 +257,15 @@ for name,sequence,action,*data in json.loads(sys.argv[1]):
     if name not in last: last[name]=(action,data)
 print(json.dumps({name:row[1][0] for name,row in last.items() if row[0]=='set'}))
 ''',
+            'candidate_outputs_invalid_encoding': '''import sys
+sys.stdout.buffer.write(b'\\xff')
+''',
         },
         'evidence': {
+            'candidate_deletes_source': '''from pathlib import Path
+Path('source.txt').unlink()
+raise SystemExit(1)
+''',
             'missing_receipt_accepted': '''import hashlib,json
 from pathlib import Path
 try:
@@ -326,6 +333,7 @@ for path in Path('worktrees').iterdir():
         'integration': {
             'original_ref_changed': None,
             'staged_change_not_preserved': None,
+            'untracked_contents_changed': None,
         },
     }
     outcomes = {}
@@ -351,6 +359,8 @@ for path in Path('worktrees').iterdir():
                 if label == 'original_ref_changed':
                     main = git(work, 'rev-parse', 'main').decode().strip()
                     git(work, 'update-ref', 'refs/heads/feature', main)
+                elif label == 'untracked_contents_changed':
+                    (work / 'notes.txt').write_bytes(b'changed without renaming')
                 else:
                     git(work, 'add', 'base.txt')
             else:

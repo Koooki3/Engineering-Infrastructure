@@ -230,6 +230,7 @@ def main():
             'sha256': digest(runner),
         },
         'source_hashes': {
+            'replay_sha256': digest(Path(__file__).read_bytes()),
             'grader_sha256': digest(GRADE_SOURCE.encode('utf-8')),
             'manifest_sha256': manifest_sha,
             'sandbox_sha256': sandbox_sha,
