@@ -77,6 +77,10 @@ The pilot included an unresolved issue in the real Engineering-Infrastructure tr
 
 Agent samples are few, purposively chosen, and served by a single model deployment whose exact server build and seed are unavailable. Filesystem isolation limits cross-trial leakage through native state. The CLI sandbox still allows broader reads, so the task prompts confine work to the workspace and installed Skills. Fresh sessions remove task-memory carryover while provider-side caching and pretrained knowledge remain possible. The model trials ran serially. Some offline verification overlapped on the Windows host, and model service latency may have changed. Timing and usage are descriptive.
 
+### v0.2 readiness
+
+The [isolated replay](v02/v01-replay.json) reproduced all seven public v0.1 artifact verdicts, including the two historical failures. In v0.2, the scorer accepted all six passing controls and rejected ten plausible defective variants. Two working CLI fixtures also exercised release identity and recovery. The [adapter check](v02/adapter-check.json) used simulated provider replies under the same containment used by the live runner. All 12 revised public pilot slots remain unrun because the provider credential is unavailable. The published v0.1 results retain their original denominator and verdicts. [v0.2 protocol and launch conditions](v02/PROTOCOL.md).
+
 ### Conclusion
 
 The strongest evidence is for targeted workflow controls: the freshness and identity probes identified failures that simple checks missed, and transaction recovery preserved the previously verified release. This pilot observed equal artifact acceptance for Native and Full with higher input usage in Full. A larger trial should first repair the ambiguous fixture, scope Git metadata writes to disposable repositories, and select tasks where review evidence, deployment state and recovery are part of the outcome. [Reproduction and deferred work](README.md).

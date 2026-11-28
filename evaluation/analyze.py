@@ -131,8 +131,15 @@ def check_frozen(data, result, folder):
     preflight = json.loads((preflight_dir / 'preflight-results.json').read_bytes())
     assert preflight['status'] == 'PASS' and preflight['model_trials'] == 0
     for name, field in (('tasks.json', 'manifest_sha256'), ('sandbox.py', 'sandbox_sha256'),
-                        ('preflight.py', 'preflight_sha256')):
+                        ('preflight.py', 'preflight_sha256'), ('scoring.py', 'scoring_sha256')):
         assert hashlib.sha256((preflight_dir / name).read_bytes()).hexdigest() == preflight[field]
+    adapter = json.loads((preflight_dir / 'adapter-check.json').read_bytes())
+    assert adapter['status'] == 'PASS' and adapter['model_trials'] == 0
+    for name, field in (('live.py', 'adapter_sha256'), ('sandbox.py', 'sandbox_sha256')):
+        assert hashlib.sha256((preflight_dir / name).read_bytes()).hexdigest() == adapter[field]
+    release = json.loads((preflight_dir / 'release-controls.json').read_bytes())
+    assert release['model_trials'] == 0 and len(release['tasks']) == 2
+    assert hashlib.sha256((preflight_dir / 'project_fixture.py').read_bytes()).hexdigest() == release['fixture_sha256']
 
 
 def chart(data, destination):

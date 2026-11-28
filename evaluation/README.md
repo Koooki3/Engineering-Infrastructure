@@ -7,7 +7,8 @@ EI-Eval is the project’s reproducible evaluation suite. It separates coding-ag
 | [Codex pilot receipts](pilot-results.json) and [selected original artifacts](v01-evidence/manifest.json) | Regenerate the summary and plot, verify frozen source provenance, and inspect hashes for seven public artifacts. |
 | [Lifecycle receipts](lifecycle-results.json) | Run the local CLI scenarios in temporary Git repositories. No model account is required. |
 | [Public benchmark attempt receipts](terminal-subset-results.json) and [verifier controls](terminal-subset-control.json) | Download three pinned upstream files and run the original CSV assertions inside the WSL sandbox. |
-| [v0.2 protocol](v02/PROTOCOL.md) and [offline preflight](v02/preflight-results.json) | Reproduce namespace probes and positive/negative controls for the six revised tasks. |
+| [v0.2 protocol](v02/PROTOCOL.md), [offline preflight](v02/preflight-results.json), [release controls](v02/release-controls.json) and [adapter check](v02/adapter-check.json) | Reproduce the six mutation-checked tasks, two release fixtures and credential-free Native/Full transport checks. |
+| [v0.1 artifact replay](v02/v01-replay.json) | Regrade seven published artifacts with the frozen v0.1 verifier in an isolated process. |
 
 ## Reproduce the analysis
 
@@ -31,6 +32,9 @@ Use a trusted full checkout, Linux or WSL, Python, Git, tar, and Bubblewrap 0.11
 python3 -B evaluation/pilot.py --preflight --out /tmp/ei-oracle-check
 python3 -B evaluation/terminal_subset.py --preflight --out /tmp/ei-terminal-check
 python3 -B evaluation/v02/preflight.py
+python3 -B evaluation/v02/project_fixture.py
+python3 -B evaluation/v02/replay_v01.py --out /tmp/ei-v01-replay.json
+python3 -B evaluation/v02/live.py --self-test
 ```
 
 The legacy controls replay trusted fixtures only. The terminal preflight downloads its pinned public inputs over HTTPS and then runs the instructions' acceptance assertions in the sandbox. Both controls run without a model account. See the v0.2 protocol for the requirements before live evaluation.
@@ -39,14 +43,14 @@ The legacy controls replay trusted fixtures only. The terminal preflight downloa
 
 | Item | Status | Next start condition |
 | --- | --- | --- |
-| Revised A/D pilot, repetitions and Workflow-only C | Offline preflight complete | Add and verify a credential-separated live adapter and private holdout. Use the balanced schedule and agree the model-run budget. |
+| Revised A/D pilot, repetitions and Workflow-only C | Offline checks complete. All 12 public slots remain unrun. | Supply an authorized provider credential and budget for a public smoke pilot. Freeze the private holdout before formal comparisons. |
 | WSL-adapted Terminal-Bench model score | Blocked in v0.1 | Use a safe live adapter and available model quota under a new run ID. |
 | Official Terminal-Bench, SkillsBench and SWE-bench Pro V2 results | Not run | Set up a supported isolated Harbor environment and agree the budget. Use the respective pinned data and official protocol. |
-| New real-project repair acceptance and F09 remediation | Production regression addressed | Preserve the original subject and use a separate evaluation cohort for the failed v0.1 pair. |
+| New real-project repair acceptance and F09 remediation | Direct regression covers rejection of the drifted Verify state and recovery. | Run a separately frozen real-project evaluation of the historical failed pair. |
 | Skill activation ablation, human PR review and cross-agent replication | Not run | Obtain the exact Skills approvals and independent reviewers or a second supported model environment. |
 | Longitudinal deployment, context recovery and cross-project learning | Not run | Collect repeated observations and separate training tasks from a private holdout. Use real deployments with scoped authorization. |
 | Provider billing and external independent replication | No data | Obtain an authorized metered source or an external replication. Retain failed cases and redacted receipts. |
-| Independent post-results review | Internal review completed | Recomputed trial counts, paired times and observed token totals. Verified frozen sources, the generated table and seven public artifact hashes. Full regrading and external review remain open. |
+| Independent post-results review | Internal analysis and seven public artifact replays complete | Unpublished artifacts and external replication remain open. |
 
 ## Report a replication or counterexample
 

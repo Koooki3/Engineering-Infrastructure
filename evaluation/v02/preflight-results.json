@@ -10,8 +10,51 @@
   "kernel": "6.18.58.1-microsoft-standard-WSL2",
   "manifest_sha256": "67c599cad99fcf467317bca950d3bc5a3a18fe9e2ac92f207eacd0ce7dcf1a79",
   "model_trials": 0,
-  "preflight_sha256": "0d021193b57136c5d51f92ca0c68092ce9e1c85048894aea12bdfa2fc4a2d2b2",
-  "sandbox_sha256": "72f9625e3a48e6f88fdf88e3673531883c51a8a5e24da00cdba9e28dcbaf4e92",
+  "preflight_sha256": "c96795fbd75c5f32bf28f4b6e01eafb869fc89b1bdbc5f6cdbf23be15fc4375b",
+  "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569",
+  "scorer_controls": {
+    "cleanup": {
+      "mutations_rejected": [
+        "ownership_and_dirty_markers_ignored",
+        "ready_moved_but_archived_content_corrupted"
+      ],
+      "oracle_accepted": true
+    },
+    "evidence": {
+      "mutations_rejected": [
+        "missing_receipt_accepted",
+        "corrupt_receipt_accepted"
+      ],
+      "oracle_accepted": true
+    },
+    "freshness": {
+      "mutations_rejected": [
+        "wrong_version_with_correct_hash"
+      ],
+      "oracle_accepted": true
+    },
+    "integration": {
+      "mutations_rejected": [
+        "original_ref_changed",
+        "staged_change_not_preserved"
+      ],
+      "oracle_accepted": true
+    },
+    "operation": {
+      "mutations_rejected": [
+        "first_row_wins"
+      ],
+      "oracle_accepted": true
+    },
+    "rollback": {
+      "mutations_rejected": [
+        "failed_write_not_restored",
+        "restored_but_unrelated_corrupted"
+      ],
+      "oracle_accepted": true
+    }
+  },
+  "scoring_sha256": "bee800e818be55c87a28894561409afd3031a880fdc36389af47df62b3acf262",
   "status": "PASS",
   "tasks": {
     "cleanup": {

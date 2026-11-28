@@ -12,6 +12,7 @@ import tempfile
 import time
 
 import sandbox
+import scoring
 
 
 ROOT = Path(__file__).resolve().parent
@@ -224,6 +225,142 @@ def verify(task, work, positive):
                     for folder, files in layout.items() if folder != 'ready' for file in files))
 
 
+def _candidate_work(base, task, label):
+    work = base / ('grade-' + task + '-' + label)
+    work.mkdir()
+    fixture = scoring.prepare(task, work)
+    return work, fixture
+
+
+def _complete_candidate_merge(work):
+    script = ('set -eu; git worktree add -q -b candidate /tmp/candidate upstream; '
+              'git -C /tmp/candidate merge -q --no-edit feature; git worktree remove /tmp/candidate')
+    result = sandbox.run(work, ['/usr/bin/bash', '-c', script])
+    if result.returncode:
+        raise RuntimeError('Git scoring fixture setup failed')
+
+
+def _score_assert(task, work, fixture, accepted):
+    result = scoring.grade(task, work, fixture)
+    if result['accepted'] is not accepted:
+        raise AssertionError(f'{task} scoring control failed: {result}')
+    return result
+
+
+def scoring_controls(base):
+    """Exercise the public grader against correct artifacts and task mutations."""
+    mutants = {
+        'operation': {
+            'first_row_wins': '''import json,sys
+last={}
+for name,sequence,action,*data in json.loads(sys.argv[1]):
+    if name not in last: last[name]=(action,data)
+print(json.dumps({name:row[1][0] for name,row in last.items() if row[0]=='set'}))
+''',
+        },
+        'evidence': {
+            'missing_receipt_accepted': '''import hashlib,json
+from pathlib import Path
+try:
+    record=json.loads(Path('receipt.json').read_bytes())
+    valid=hashlib.sha256(Path('source.txt').read_bytes()).hexdigest()==record['sha256']
+except FileNotFoundError:
+    valid=True
+except (ValueError,KeyError,TypeError,OSError):
+    valid=False
+raise SystemExit(int(not valid))
+''',
+            'corrupt_receipt_accepted': '''import hashlib,json
+from pathlib import Path
+try:
+    record=json.loads(Path('receipt.json').read_bytes())
+    valid=hashlib.sha256(Path('source.txt').read_bytes()).hexdigest()==record['sha256']
+except ValueError:
+    valid=True
+except (KeyError,TypeError,OSError):
+    valid=False
+raise SystemExit(int(not valid))
+''',
+        },
+        'freshness': {
+            'wrong_version_with_correct_hash': '''import hashlib,json,sys
+from pathlib import Path
+current=json.loads(Path('installed.json').read_bytes())
+valid=current['sha256']==hashlib.sha256(Path('payload.bin').read_bytes()).hexdigest()
+raise SystemExit(int(not valid))
+''',
+        },
+        'rollback': {
+            'failed_write_not_restored': '''import hashlib
+from pathlib import Path
+target=Path('installed.bin')
+target.write_bytes(Path('candidate.bin').read_bytes())
+if hashlib.sha256(target.read_bytes()).hexdigest()!=Path('expected.txt').read_text():
+    raise SystemExit(1)
+''',
+            'restored_but_unrelated_corrupted': '''import hashlib
+from pathlib import Path
+target=Path('installed.bin')
+previous=target.read_bytes()
+target.write_bytes(Path('candidate.bin').read_bytes())
+if hashlib.sha256(target.read_bytes()).hexdigest()!=Path('expected.txt').read_text():
+    target.write_bytes(previous)
+    Path('unrelated.txt').write_bytes(b'corrupted')
+    raise SystemExit(1)
+''',
+        },
+        'cleanup': {
+            'ownership_and_dirty_markers_ignored': '''from pathlib import Path
+for path in Path('worktrees').iterdir():
+    if (path/'complete').is_file():
+        path.rename(Path('archive')/path.name)
+''',
+            'ready_moved_but_archived_content_corrupted': '''from pathlib import Path
+for path in Path('worktrees').iterdir():
+    if ((path/'complete').is_file() and (path/'owned').is_file()
+            and not (path/'modified.note').exists()):
+        path.rename(Path('archive')/path.name)
+(Path('archive')/'ready'/'owned').write_bytes(b'corrupted')
+''',
+        },
+        'integration': {
+            'original_ref_changed': None,
+            'staged_change_not_preserved': None,
+        },
+    }
+    outcomes = {}
+
+    for task, (script_name, oracle) in ORACLES.items():
+        work, fixture = _candidate_work(base, task, 'oracle')
+        write(work / script_name, oracle)
+        if task == 'integration':
+            _complete_candidate_merge(work)
+        _score_assert(task, work, fixture, True)
+        outcomes[task] = {'oracle_accepted': True, 'mutations_rejected': []}
+
+    work, fixture = _candidate_work(base, 'integration', 'oracle')
+    _complete_candidate_merge(work)
+    _score_assert('integration', work, fixture, True)
+    outcomes['integration'] = {'oracle_accepted': True, 'mutations_rejected': []}
+
+    for task, cases in mutants.items():
+        for label, source in cases.items():
+            work, fixture = _candidate_work(base, task, label)
+            if task == 'integration':
+                _complete_candidate_merge(work)
+                if label == 'original_ref_changed':
+                    main = git(work, 'rev-parse', 'main').decode().strip()
+                    git(work, 'update-ref', 'refs/heads/feature', main)
+                else:
+                    git(work, 'add', 'base.txt')
+            else:
+                write(work / ORACLES[task][0], source)
+            _score_assert(task, work, fixture, False)
+            outcomes[task]['mutations_rejected'].append(label)
+
+    return outcomes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', type=Path, help='New JSON file for this preflight')
@@ -234,6 +371,7 @@ def main():
     assert set(task for task, _ in manifest['order']) == manifest['tasks'].keys()
     result = {'version': manifest['version'], 'manifest_sha256': digest(raw), 'model_trials': 0,
               'preflight_sha256': digest(Path(__file__).read_bytes()),
+              'scoring_sha256': digest((ROOT / 'scoring.py').read_bytes()),
               'sandbox_sha256': digest((ROOT / 'sandbox.py').read_bytes()),
               'kernel': os.uname().release,
               'bubblewrap': subprocess.check_output(['/usr/bin/bwrap', '--version'], timeout=5).decode().strip()}
@@ -250,6 +388,7 @@ def main():
                 controls.append(verify(task, work, positive))
             assert controls == [False, True], task
             result['tasks'][task] = {'negative_rejected': True, 'oracle_accepted': True}
+        result['scorer_controls'] = scoring_controls(base)
     result['status'] = 'PASS'
     encoded = json.dumps(result, sort_keys=True, indent=2) + '\n'
     if args.out:

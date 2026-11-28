@@ -1,0 +1,14 @@
+{
+  "status": "PASS",
+  "model_trials": 0,
+  "fake_transport_conditions": [
+    "A",
+    "D"
+  ],
+  "cgroup_containment": true,
+  "aggregate_process_limit": true,
+  "hidden_marker": true,
+  "special_file_rejected": true,
+  "adapter_sha256": "50cc34e30691c17a8af794acd4986924806f85ff1e1c23489a5ac021361a811a",
+  "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569"
+}

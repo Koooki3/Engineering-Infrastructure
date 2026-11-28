@@ -142,6 +142,11 @@ class Lifecycle(unittest.TestCase):
             invalid_managed['bad skill id'] = invalid_managed['engineering-workflow']
             invalid_signature = dict(state['managed'])
             invalid_signature['engineering-workflow'] = ['file', 'not-a-digest']
+            # Reproduce F09 through the exact explicit verify entry point.
+            store.atomic(deployment, store.encode({**state, 'adapters': {}, 'docs': {}}))
+            self.assertIn('Unsupported deployment state', self.cli('verify', code=1))
+            store.atomic(deployment, store.encode(state))
+            self.assertEqual(self.cli('verify')['integrity'], 'OK')
             for name, malformed in {'array': [], 'null': None, 'empty': {}, 'schema': {**state, 'schema': 2},
                                     'docs array': {**state, 'docs': []}, 'unowned': {**state, 'docs': {}},
                                     'empty adapters': {**state, 'adapters': {}},

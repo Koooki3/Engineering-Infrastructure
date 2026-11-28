@@ -1,0 +1,30 @@
+name: WSL-compatible evaluation isolation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Bubblewrap from the runner distribution
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Test real namespaces and grade the controls
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! bwrap --unshare-all --unshare-user --disable-userns --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 -- /usr/bin/true; then
+            echo 'BLOCKED: runner cannot provide the required namespaces' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+          python3 -B evaluation/v02/preflight.py
+          python3 -B evaluation/v02/project_fixture.py
+          python3 -B evaluation/v02/replay_v01.py --out "$RUNNER_TEMP/ei-v01-replay.json"
+          python3 -B -c 'import json, sys; receipt = json.load(open(sys.argv[1])); assert receipt["summary"]["status"] == "PASS"' "$RUNNER_TEMP/ei-v01-replay.json"

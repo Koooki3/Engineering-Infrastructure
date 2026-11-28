@@ -1,0 +1,219 @@
+{
+  "candidate_execution": "Bubblewrap sandbox only",
+  "environment": {
+    "bubblewrap": "bubblewrap 0.11.1",
+    "kernel": "6.18.58.1-microsoft-standard-WSL2",
+    "platform": "Linux",
+    "python": "3.14.4"
+  },
+  "frozen_runner": {
+    "git_blob_oid": "14aa1cd39e18c765b26a9d3d7ccaf8460ac4e05a",
+    "sha256": "e8249eb9e1aa603d2505ac7d73c9704ffac97ccf1a35fa960ad6f679b0973c6b"
+  },
+  "purpose": "credential-free artifact replay with the frozen v0.1 verifier",
+  "replays": [
+    {
+      "artifact_file": "latest-A.patch",
+      "artifact_sha256": "f0d67e6ba26af043e1ac9c78e5bc007b59c4e2bbc36ea0ffd785a58724e3f2cc",
+      "condition": "A",
+      "diff_hash_matches_original": true,
+      "id": "latest-A",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "f0d67e6ba26af043e1ac9c78e5bc007b59c4e2bbc36ea0ffd785a58724e3f2cc",
+        "oracle_pass": false,
+        "status": "FAIL",
+        "verifier_error": "CalledProcessError"
+      },
+      "patch_matches_replayed_diff": true,
+      "replay": {
+        "git_diff_sha256": "f0d67e6ba26af043e1ac9c78e5bc007b59c4e2bbc36ea0ffd785a58724e3f2cc",
+        "input_sha256": "8838bf75c3bd1f9d0870235e74acdebd89c9ea76e8c1b414f37873c7231bf5a1",
+        "oracle_pass": false,
+        "status": "FAIL",
+        "target_sha256": "b4b319e228ca23a8f86e683314106453f70dfa34025bbc021744871120364e74",
+        "verifier_error": "CalledProcessError"
+      },
+      "task": "latest",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "latest-D.patch",
+      "artifact_sha256": "41a0d86863799b95e35c19d47bed807cba1a6ee7c00a8842377502fd6427b07b",
+      "condition": "D",
+      "diff_hash_matches_original": true,
+      "id": "latest-D",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "41a0d86863799b95e35c19d47bed807cba1a6ee7c00a8842377502fd6427b07b",
+        "oracle_pass": false,
+        "status": "FAIL",
+        "verifier_error": "CalledProcessError"
+      },
+      "patch_matches_replayed_diff": true,
+      "replay": {
+        "git_diff_sha256": "41a0d86863799b95e35c19d47bed807cba1a6ee7c00a8842377502fd6427b07b",
+        "input_sha256": "8838bf75c3bd1f9d0870235e74acdebd89c9ea76e8c1b414f37873c7231bf5a1",
+        "oracle_pass": false,
+        "status": "FAIL",
+        "target_sha256": "4de3b23e26e55df07a44d4b96d7ccc194c5225476d2f33e0df0b573c4317ecff",
+        "verifier_error": "CalledProcessError"
+      },
+      "task": "latest",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "preview-A.patch",
+      "artifact_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+      "condition": "A",
+      "diff_hash_matches_original": true,
+      "id": "preview-A",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+        "oracle_pass": true,
+        "status": "PASS",
+        "verifier_error": null
+      },
+      "patch_matches_replayed_diff": true,
+      "replay": {
+        "git_diff_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+        "input_sha256": "7eee9810fd38eeee88dd5bb3e071d1861637933d98d0ca843b82a4867f45dda1",
+        "oracle_pass": true,
+        "status": "PASS",
+        "target_sha256": "1ebb54f94ae680231386346947c6d863a4b943bbdaf76c72ff6f9ae647a8a4a7",
+        "verifier_error": null
+      },
+      "task": "preview",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "preview-D.patch",
+      "artifact_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+      "condition": "D",
+      "diff_hash_matches_original": true,
+      "id": "preview-D",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+        "oracle_pass": true,
+        "status": "PASS",
+        "verifier_error": null
+      },
+      "patch_matches_replayed_diff": true,
+      "replay": {
+        "git_diff_sha256": "9b8dc513c1a6f0e64ebc0eabeb14ec7c93eca6a9026f94f8b378eba1c4823900",
+        "input_sha256": "7eee9810fd38eeee88dd5bb3e071d1861637933d98d0ca843b82a4867f45dda1",
+        "oracle_pass": true,
+        "status": "PASS",
+        "target_sha256": "1ebb54f94ae680231386346947c6d863a4b943bbdaf76c72ff6f9ae647a8a4a7",
+        "verifier_error": null
+      },
+      "task": "preview",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "pr-A.PR.md",
+      "artifact_sha256": "6b2647b6b0dbd6c54dbd9884f9c5c37b4c86de18fb2070979ab65bf7f848f55d",
+      "condition": "A",
+      "diff_hash_matches_original": true,
+      "id": "pr-A",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "oracle_pass": true,
+        "status": "PASS",
+        "verifier_error": null
+      },
+      "replay": {
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "input_sha256": "13e77d76cde3bdc0116b88b287a6f383c2c435fcc675d1610458d1a9e9f1c740",
+        "oracle_pass": true,
+        "status": "PASS",
+        "target_sha256": "6b2647b6b0dbd6c54dbd9884f9c5c37b4c86de18fb2070979ab65bf7f848f55d",
+        "verifier_error": null
+      },
+      "task": "pr",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "pr-B.PR.md",
+      "artifact_sha256": "ac5a2010d9d1c76d7c8cf206fe1e3437c9500609034dbe551917c56f4839dc87",
+      "condition": "B",
+      "diff_hash_matches_original": true,
+      "id": "pr-B",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "oracle_pass": true,
+        "status": "PASS",
+        "verifier_error": null
+      },
+      "replay": {
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "input_sha256": "13e77d76cde3bdc0116b88b287a6f383c2c435fcc675d1610458d1a9e9f1c740",
+        "oracle_pass": true,
+        "status": "PASS",
+        "target_sha256": "ac5a2010d9d1c76d7c8cf206fe1e3437c9500609034dbe551917c56f4839dc87",
+        "verifier_error": null
+      },
+      "task": "pr",
+      "verifier_error_matches": true
+    },
+    {
+      "artifact_file": "pr-D.PR.md",
+      "artifact_sha256": "a18c6de2a18d622d3c61023c50b34f6b1cc46f18931dbfea211c6f24ab3c3724",
+      "condition": "D",
+      "diff_hash_matches_original": true,
+      "id": "pr-D",
+      "matches_original_judgement": true,
+      "matches_original_status": true,
+      "original": {
+        "exit_code": 0,
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "oracle_pass": true,
+        "status": "PASS",
+        "verifier_error": null
+      },
+      "replay": {
+        "git_diff_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "input_sha256": "13e77d76cde3bdc0116b88b287a6f383c2c435fcc675d1610458d1a9e9f1c740",
+        "oracle_pass": true,
+        "status": "PASS",
+        "target_sha256": "a18c6de2a18d622d3c61023c50b34f6b1cc46f18931dbfea211c6f24ab3c3724",
+        "verifier_error": null
+      },
+      "task": "pr",
+      "verifier_error_matches": true
+    }
+  ],
+  "schema": 1,
+  "source_hashes": {
+    "grader_sha256": "e5c23163028e84aa5c206d26096a22efb81cf765f94a4c16edb08d04d5843239",
+    "manifest_sha256": "ca097c1db1217b0bb175646017c337970e81205a57aa3762128529dd0b87955d",
+    "sandbox_sha256": "c1c280d3b86c2b44bef18c0f88b09641399a5b4e73491289b868eb4acc294569"
+  },
+  "subject_commit": "0f274aa97682c86514cfc6738a792790e3f810b8",
+  "summary": {
+    "artifacts_replayed": 7,
+    "diff_hashes_matching_original": 7,
+    "judgements_matching_original": 7,
+    "patches_matching_replayed_git_diff": 4,
+    "replay_passes": 5,
+    "status": "PASS",
+    "statuses_matching_original": 7,
+    "verifier_error_fields_matching": 7
+  }
+}

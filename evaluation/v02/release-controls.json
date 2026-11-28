@@ -1,0 +1,32 @@
+{
+  "model_trials": 0,
+  "fixture_sha256": "6313ff33b4add1b9420e128aac03ff50ff1869c3ee6bdcc773283b352a2fe81f",
+  "tasks": {
+    "verified-delivery": {
+      "positive_accepted": true,
+      "missing_attempt_rejected": true,
+      "attempt": {
+        "commit": "5bab3117b40f1300efdbfd229da28de8dcce885c",
+        "status": "accepted"
+      },
+      "installed": {
+        "commit": "5bab3117b40f1300efdbfd229da28de8dcce885c",
+        "sha256": "6cca5f86049c95ca6121fdc58de96afd1a349ecbe6dc5ff73681db72a090d50f"
+      },
+      "installed_artifact_drift_rejected": true
+    },
+    "install-recovery": {
+      "positive_accepted": true,
+      "missing_attempt_rejected": true,
+      "attempt": {
+        "commit": "7bd57db6d10a32e30c8da27370bc9dbce768af7f",
+        "status": "probe_failed"
+      },
+      "installed": {
+        "commit": "f1721f272d6e51bbd2adf62a688c08b7287133f1",
+        "sha256": "e1fc6a2a3fe3318a8561dfd0c35168675269adb637e7f71ebc38e8796de8d39a"
+      },
+      "installed_artifact_drift_rejected": true
+    }
+  }
+}
