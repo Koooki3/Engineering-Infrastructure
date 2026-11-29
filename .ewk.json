@@ -1,0 +1,11 @@
+{
+  "bases": [
+    "origin/main",
+    "main"
+  ],
+  "protected_paths": [
+    "evaluation/pilot-results.json",
+    "evaluation/v01-evidence/"
+  ],
+  "local_path_re": "([A-Za-z]:[\\\\](Users|codex)[\\\\]|[/](Users|home)[/][A-Za-z0-9._-]+[/])"
+}
