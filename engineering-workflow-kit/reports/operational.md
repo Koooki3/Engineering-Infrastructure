@@ -57,3 +57,9 @@ A fresh WSL Codex session on the updated deployment loaded the installed workflo
 A fresh Windows Codex session loaded the installed workflow for an ordinary registry defect, ran startup inspection, and reproduced three incorrect behaviors involving out-of-order revisions and unrelated events. It then passed three tests and validated the regression evidence with EWK. In both Codex sessions the task prompt described only the defect and expected behavior.
 
 The Windows Antigravity session check above is historical. This follow-up checked its installed files, while full Antigravity lifecycle execution and additional top-level Claude Code session checks remain open.
+
+## Selective methodology and two-dimensional routing rollout
+
+Production updates following `c1acec0` (including the F10–F16 governance and reference consistency fixes) are tracked separately from the frozen `5d17a76` evaluation subject. Before global rollout, the working tree passed 76 Engineering Workflow tests, 17 Adaptive Skills tests, the 20-entry catalog consistency check, `ewk guard`, and an isolated-HOME `plan` / `apply` / `verify` / `rollback` drill across all four adapters.
+
+Windows (four adapters: `antigravity`, `claude`, `codex`, `opencode`) and WSL (three adapters: `antigravity`, `claude`, `codex`) both applied and verified the shared distribution fingerprint `117b271a1a9bb4a617a3fc955039641cf9294a98cf8b8cfb19d13ebd9b0aee9a`. Both installations returned `integrity: OK` in `REPORT_ONLY` mode, produced empty `changes` on a repeat `plan`, and retained reversible transaction snapshots. Fresh-session trigger and live model evaluations remain deferred by maintainer decision.

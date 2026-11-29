@@ -5,7 +5,11 @@
   ],
   "protected_paths": [
     "evaluation/pilot-results.json",
-    "evaluation/v01-evidence/"
+    "evaluation/v01-evidence/",
+    "evaluation/PROTOCOL.md",
+    "evaluation/lifecycle-results.json",
+    "evaluation/terminal-subset-results.json",
+    "evaluation/terminal-subset-control.json"
   ],
-  "local_path_re": "([A-Za-z]:[\\\\](Users|codex)[\\\\]|[/](Users|home)[/][A-Za-z0-9._-]+[/])"
+  "local_path_re": "([A-Za-z]:[/\\\\](Users|codex)[/\\\\]|[/](Users|home)[/][A-Za-z0-9._-]+[/]|[/]mnt[/][a-z][/])"
 }

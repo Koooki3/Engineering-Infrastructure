@@ -1,7 +1,7 @@
 # Engineering-Infrastructure 多 Agent 协作与演进手册
 
 **适用范围**：Antigravity / Codex / Claude Code / OpenCode 全协作团队  
-**当前基线**：仓库 `main` (`7656579`) · 全局部署（Windows + WSL）同步正常  
+**基线区分**：历史评测冻结基线 `5d17a76` · 当前生产演进基线 `main`（`c1acec0` 及 F10–F16 收口）  
 **核心原则**：规范评估先行、需求耦合同步、项目级配套完善、全局与项目双向适时适配，四位一体。
 
 ---

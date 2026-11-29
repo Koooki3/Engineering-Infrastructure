@@ -32,6 +32,17 @@ jobs:
         run: |
           tracks="$(git ls-files -- 'engineering-workflow-kit/deploy/plan-windows.json' 'engineering-workflow-kit/deploy/plan-wsl.json' 'engineering-workflow-kit/reports/deployments/*')"
           test -z "$tracks"
+      - name: Check repository guardrails
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          BASE="${PR_BASE:-${PUSH_BEFORE:-HEAD~1}}"
+          if [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "${BASE}^{commit}" >/dev/null; then
+            BASE="HEAD~1"
+          fi
+          python -B engineering-workflow-kit/engineering-workflow/scripts/ewk.py guard --base "$BASE"
       - name: Verify evaluation receipts and lifecycle fixtures
         run: |
           python -B evaluation/analyze.py evaluation/pilot-results.json --check-frozen

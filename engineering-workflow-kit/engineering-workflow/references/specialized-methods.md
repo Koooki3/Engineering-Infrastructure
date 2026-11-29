@@ -1,10 +1,27 @@
 # 按需专项工程方法（Task Type × Risk Tier）
 
-仅在任务类型与风险需要时按需读取，不进入默认首屏上下文。部分方法理念参考 PStack（MIT License, Copyright 2026 Lauren Tan），已按 Engineering-Infrastructure 授权与证据门禁适配。
+仅在任务类型与风险需要时按需读取，不进入默认首屏上下文。部分方法理念参考 PStack（`cursor/plugins/pstack@b7b93c3`, MIT License, Copyright 2026 Lauren Tan），本文件仅独立表达精选工程方法并按 Engineering-Infrastructure 的授权与证据门禁适配，未搬运上游源码。
 
 ## 1. 双维度按需路由（任务类型 × 风险等级）
 
 以 `Fast / Standard / Critical` 风险等级为主轴，叠加任务类型加载专项方法；`concurrency` 与 `release` 禁止走 `Fast`。命令行可用 `ewk.py route --task-type <bug|feature|perf|ui|concurrency|release>` 获取建议组合。
+
+> **本地方法标识说明**：`ewk.py route --task-type` 输出的 `recommended_methods` 均为**本地参考方法标识，而非独立 Skill ID**；Agent 应直接按下列映射读取本地参考章节或执行既有工具，**不得将其误判为缺失 Skill 而触发外部能力检索**。
+
+| Method ID (`recommended_methods`) | 对应本地入口 / 核心动作 |
+|---|---|
+| `benchmark-checklist` | `references/verification.md` 性能声明与 Benchmark 7 项核查 |
+| `hillclimb` | 本文件第 2 节（冻结基线 → `decision.tsv` → 单变量实验循环） |
+| `project-local-verification` | 本文件第 3 节（项目本地 `Launch/Doctor/Drive/Evidence/Cleanup` + Feature Map） |
+| `visual-parity` | `verification.md` 桌面/UI 截图/录屏前后对照与像素级一致性 |
+| `interrogate-evidence` | 本文件第 4 节（独立 worktree 复现 + 五级证据分级） |
+| `formal-verification-contract` | 本文件第 5 节（负控制必红 + 覆盖边界与 `sync commit` 契约） |
+| `architect-options` | Design 阶段：先比较至少 2 套类型/边界方案，选择状态单一归属者再编码 |
+| `blast-radius-proof` | Verify 阶段：针对核心安全假设写可运行检查并实跑证明，不止列举调用方 |
+| `property-concurrency-tests` | `verification.md` 状态机/并发属性测试与竞态复现 |
+| `isolated-home-verify` | 按全局部署流程先在隔离 HOME 执行 `plan/apply/verify/rollback` |
+| `isolated-worktree-integrate` | `references/lifecycle.md` 独立 worktree 集成（`plan`/`integrate`） |
+| `rollback-drill` | `references/lifecycle.md` 与 `workflow.md` 回滚演练与旧行为恢复验证 |
 
 | 任务类型 | Fast | Standard | Critical |
 |---|---|---|---|

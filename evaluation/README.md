@@ -2,6 +2,8 @@
 
 EI-Eval is the project’s reproducible evaluation suite. It separates coding-agent comparisons, deterministic lifecycle checks and a public benchmark adaptation. Start with the [technical report](REPORT.md), or inspect the [frozen pilot protocol](PROTOCOL.md).
 
+> **Evaluation status (paused):** Further live model trials (Track A, Track B continuations, public benchmark runs, and PStack/Hybrid ablations) are paused by maintainer decision until explicitly resumed. Frozen evaluation provenance (`5d17a76`) and existing receipts remain preserved, and offline deterministic CI checks continue to run.
+
 | Evidence | Reproduction |
 | --- | --- |
 | [Codex pilot receipts](pilot-results.json) and [selected original artifacts](v01-evidence/manifest.json) | Regenerate the summary and plot, verify frozen source provenance, and inspect hashes for seven public artifacts. |
