@@ -11,10 +11,10 @@
 | 阶段 | 目标与范围 | 对应 PR | 授权与冻结约束 | 状态 |
 | :--- | :--- | :---: | :--- | :---: |
 | **Phase 0（已完成）** | v0.2 离线隔离控制、F09 回归、Codex Integration smoke pair 与全局四端对齐 | 已入 `main` (`7656579`) | — | `PASS` |
-| **Phase 1（本轮收口）** | PStack 源码级差距分析 + EI-Eval 盲评/归因扩展协议 + 仓库基础 `.ewk.json` 门禁 | **PR #1** | 零 CORE 修改；不触碰冻结评测对象；本地起草并 lint，待用户授权后 push/建 PR | `IN_PROGRESS` |
-| **Phase 2（本轮收口）** | 需求-评估耦合台账 + 多 Agent 协作手册 + 全局-项目双向适配规范 + 本地 checkpoint/knowledge | **PR #2**（可与 PR #1 按用户偏好合并或分拆提交） | 同上；私有状态留 `.git/ewk-lifecycle/` 与本地目录，绝不入 Git | `IN_PROGRESS` |
-| **Phase 3（解冻后 / 暂缓）** | 在独立版本中按需引入 P0/P1 能力（Hillclimb / Project Verification / Interrogate / 双维度路由 / Worker 约束）与 Track B 降耗实验 | **PR #3** | 须待评测恢复并收口、形成独立版本号后推进；更新 Registry/Lockfile 后必跑 `sync-reference --check` | `PLANNED`（待评测恢复） |
-| **Phase 4（解冻后 / 暂缓）** | `D vs P`、`H vs D` 消融评测与本机 Windows/WSL 全局部署同步 | **PR #4** + 本地运维 | 先隔离 HOME 验测，再 `plan → apply → verify → doctor`，保留回滚事务 | `PLANNED`（待评测恢复） |
+| **Phase 1（已完成）** | PStack 源码级差距分析 + EI-Eval 盲评/归因扩展协议 + 仓库基础 `.ewk.json` 门禁 | 已入 `main` (`c480b4d`) | — | `PASS` |
+| **Phase 2（已完成）** | 需求-评估耦合台账 + 多 Agent 协作手册 + 全局-项目双向适配规范 + 本地 checkpoint/knowledge | 已入 `main` (`c480b4d`) | — | `PASS` |
+| **Phase 3（已落地）** | 按需引入 P0/P1 能力（`specialized-methods.md`、`ewk.py route --task-type`、Worker 约束继承、探测降噪）与目录锁更新 | 本轮合入 `main` | 已跑 `sync-reference`、全量单测与隔离 HOME 验测 | `PASS` |
+| **Phase 4（全局同步完成 / 评测暂缓）** | 本机 Windows/WSL 多端全局 EI 同步更新与项目库清理；`D vs P` / `H vs D` Live 评测按用户指令暂缓 | 本地运维 + 待恢复 | 先隔离 HOME 验测，再 `plan → apply → verify`，保留回滚事务 | `IN_PROGRESS`（部署完成，评测暂缓） |
 
 > **当前评测状态**：按用户指令，进一步 Live 评测（Track A / Track B / `P` / `H`）暂不继续推进，相关协议与准入门禁已固化留存，待后续恢复指令。
 

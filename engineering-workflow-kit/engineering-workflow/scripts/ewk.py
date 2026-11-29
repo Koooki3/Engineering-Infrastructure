@@ -394,7 +394,7 @@ def cmd_guard(a):
             if ext in TEXT_EXTS:
                 bad(f"{rel} is not valid UTF-8", "re-save as UTF-8 (with BOM for .ps1 containing non-ASCII)")
             continue
-        if "�" in text:
+        if "\ufffd" in text:
             bad(f"{rel} contains U+FFFD replacement characters (mojibake)",
                 "restore the damaged lines from the previous revision and re-edit with an encoding-safe tool")
         if ext == ".ps1" and any(ord(c) > 127 for c in text) and not blob.startswith(b"\xef\xbb\xbf"):
@@ -435,6 +435,20 @@ STANDARD_PATH = [
 ]
 DOC_EXT = {".md", ".txt", ".rst"}
 FLAGS = ["irreversible", "concurrency", "data_migration", "security", "public_release", "perf_critical"]
+TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release")
+TASK_METHODS = {
+    ("bug", "Critical"): ["interrogate-evidence"],
+    ("feature", "Critical"): ["architect-options", "blast-radius-proof", "interrogate-evidence"],
+    ("perf", "Fast"): ["benchmark-checklist"],
+    ("perf", "Standard"): ["benchmark-checklist", "hillclimb"],
+    ("perf", "Critical"): ["benchmark-checklist", "hillclimb", "interrogate-evidence"],
+    ("ui", "Standard"): ["project-local-verification"],
+    ("ui", "Critical"): ["project-local-verification", "visual-parity", "interrogate-evidence"],
+    ("concurrency", "Standard"): ["property-concurrency-tests"],
+    ("concurrency", "Critical"): ["formal-verification-contract", "interrogate-evidence"],
+    ("release", "Standard"): ["isolated-home-verify"],
+    ("release", "Critical"): ["isolated-worktree-integrate", "rollback-drill", "interrogate-evidence"],
+}
 
 
 def cmd_route(a):
@@ -468,10 +482,17 @@ def cmd_route(a):
                                "a low-risk local fix may run Fast with the reason recorded")
             std = [(p, why) for p in norm for rx, why in STANDARD_PATH if rx.search(p)]
             reasons += [f"{why}: {p}" for p, why in std[:2]]
+    task_type = getattr(a, "task_type", "") or ""
+    if task_type in ("concurrency", "release") and tier == "Fast":
+        tier = "Standard"
+        reasons.append(f"task-type {task_type} prohibits Fast tier")
     if tier == "Fast" and not reasons:
         reasons.append("docs-only change, no risk flags")
     out = {"tier": tier, "reasons": reasons, "advisory": True,
            "note": "escalate on new risk; downgrading needs a stated reason"}
+    if task_type:
+        out["task_type"] = task_type
+        out["recommended_methods"] = TASK_METHODS.get((task_type, tier), [])
     print(json.dumps(out, ensure_ascii=False))
     return 0
 
@@ -501,6 +522,8 @@ def main(argv=None):
     g.add_argument("--worktree-only", action="store_true")
     t = sp.add_parser("route", help="advisory risk tier")
     t.add_argument("--files-from", default="", help="file with one changed path per line, or - for stdin")
+    t.add_argument("--task-type", choices=TASK_TYPES, default="",
+                   help="optional task type for on-demand specialized method routing")
     for f in FLAGS:
         t.add_argument("--" + f.replace("_", "-"), dest=f, action="store_true")
     a = ap.parse_args(argv)

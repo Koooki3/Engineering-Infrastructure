@@ -17,7 +17,12 @@
         "integration-deployment",
         "worktree-governance",
         "context-checkpoint",
-        "knowledge-distillation"
+        "knowledge-distillation",
+        "hillclimb-optimization",
+        "project-local-verification",
+        "adversarial-review",
+        "formal-verification-contract",
+        "two-dimensional-routing"
       ],
       "triggers": "Substantive implementation, bug fixes, verification and delivery.",
       "non_goals": "Simple questions and domain-specific workflow rules.",
@@ -43,7 +48,7 @@
       "conflicts": [],
       "trust": "Bundled core",
       "status": "BUNDLED",
-      "verified": "2026-11-26"
+      "verified": "2026-11-29"
     },
     {
       "id": "adaptive-skills",
@@ -79,7 +84,7 @@
       "conflicts": [],
       "trust": "Bundled core",
       "status": "BUNDLED",
-      "verified": "2026-11-26"
+      "verified": "2026-11-29"
     },
     {
       "id": "pr-authoring",
@@ -115,7 +120,7 @@
       "conflicts": [],
       "trust": "Bundled core",
       "status": "BUNDLED",
-      "verified": "2026-11-26"
+      "verified": "2026-11-29"
     },
     {
       "id": "constraint-ladder",

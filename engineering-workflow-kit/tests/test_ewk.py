@@ -381,6 +381,33 @@ class TestRoute(unittest.TestCase):
         self.assertEqual(out["tier"], "Standard")
         self.assertTrue(any("dependency" in r for r in out["reasons"]))
 
+    def test_route_without_task_type_preserves_legacy_schema(self):
+        out = self.route(["src/app.py"])
+        self.assertNotIn("task_type", out)
+        self.assertNotIn("recommended_methods", out)
+
+    def test_route_task_type_perf_and_ui_methods(self):
+        perf_fast = self.route(["README.md"], "--task-type", "perf")
+        self.assertEqual(perf_fast["tier"], "Fast")
+        self.assertEqual(perf_fast["recommended_methods"], ["benchmark-checklist"])
+        perf_std = self.route(["src/app.py"], "--task-type", "perf")
+        self.assertEqual(perf_std["tier"], "Standard")
+        self.assertEqual(perf_std["recommended_methods"], ["benchmark-checklist", "hillclimb"])
+        ui_crit = self.route(["src/app.py"], "--task-type", "ui", "--irreversible")
+        self.assertEqual(ui_crit["tier"], "Critical")
+        self.assertEqual(ui_crit["recommended_methods"],
+                         ["project-local-verification", "visual-parity", "interrogate-evidence"])
+
+    def test_route_task_type_concurrency_and_release_prohibit_fast(self):
+        for tt in ("concurrency", "release"):
+            out = self.route(["README.md"], "--task-type", tt)
+            self.assertEqual(out["tier"], "Standard")
+            self.assertTrue(any("prohibits Fast" in r for r in out["reasons"]))
+        crit = self.route(["src/lock.py"], "--task-type", "concurrency", "--concurrency")
+        self.assertEqual(crit["tier"], "Critical")
+        self.assertEqual(crit["recommended_methods"],
+                         ["formal-verification-contract", "interrogate-evidence"])
+
 
 if __name__ == "__main__":
     unittest.main()

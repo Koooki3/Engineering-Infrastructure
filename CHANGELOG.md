@@ -1,5 +1,11 @@
 # Changelog
 
+## Selective methodology and two-dimensional routing
+
+- Add on-demand `specialized-methods.md` reference covering two-dimensional routing (`Task Type × Risk Tier`), Hillclimb iterative optimization, Project-local Verification (`Launch/Doctor/Drive/Evidence/Cleanup` + Feature Map), Interrogate five-level evidence grading, and Formal Verification negative-control/sync-commit contracts.
+- Add optional `--task-type` routing to `ewk.py route` while preserving legacy output schema and prohibiting `Fast` tier for `concurrency` and `release` changes.
+- Tighten `workflow.md` and `verification.md` with subagent minimal-constraint inheritance, `Attack the Premise`, lookup/probe de-duplication, and the 7-point benchmark validity checklist; regenerate `skills-lock.json` and `skills reference.md`.
+
 ## Deployment state integrity
 
 - Reject empty adapter sets, inconsistent instruction ownership, and invalid deployment fingerprints during state loading. Keep explicit transaction recovery available with damaged state metadata.

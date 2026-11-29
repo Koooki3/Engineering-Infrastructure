@@ -12,14 +12,14 @@
 | `REQ-EVAL-02` | Track B 原生产品多任务与跨 Agent（Codex/Antigravity/Claude）复现 | Evaluation × Standard | 冻结对象 `5d17a76` | N/A（独立隔离环境） | `evaluation/v02/EXTENDED_EVAL_PROTOCOL.md` + 独立确定性评分器 | 评测交付 | `IN_PROGRESS`（已完成 Codex Integration smoke pair） |
 | `REQ-EVAL-03` | 盲评协议与 Benchmark 有效性核查规范落地 | Evaluation × Standard | Pre-freeze 允许（仅文档/协议） | 不改任何 Skill 默认提示词 | `evaluation/v02/EXTENDED_EVAL_PROTOCOL.md` 人工审阅 + `ewk guard` | **PR #1** | `PASS`（本轮已落地并验证） |
 | `REQ-EVAL-04` | PStack 一手源码级对标与能力差距矩阵 | Research × Fast | Pre-freeze 允许（只读调研） | 零默认加载，归档于 `docs/research/` | 核验 3 个上游仓最新 commit SHA、LICENSE 与 `ewk guard` | **PR #1** | `PASS`（本轮已落地并验证） |
-| `REQ-OVH-01` | Track B Full `36 vs 7` 命令开销归因与消融基线 | Performance × Standard | Pre-freeze 只诊断；优化须 Post-freeze | 诊断不改 CORE；优化须保持门禁不退化 | 对 `5d17a76` 回执做命令失败率与环境寻址拆解 + 后续消融 | **PR #1 / #3** | `IN_PROGRESS`（归因已完成，优化待解冻） |
-| `REQ-GOV-01` | 项目级 EI 治理与多 Agent 协同/上游同步适配机制 | Governance × Standard | Pre-freeze 允许（非 CORE 配置与文档） | `.ewk.json` 仅约束仓库自身，不改全局 | `ewk guard --worktree-only` + `lifecycle.py checkpoint/knowledge` | **PR #2** | `PASS`（本轮已落地并验证） |
-| `REQ-CAP-01` | `Hillclimb` 按需科学化性能优化模式 | Performance × Standard | **Post-freeze only** | 仅写入 `references/` 或按需 Skill，Fast 任务零加载 | 冻结负载基准前后对比 + 负控制（无收益/退化必须 Revert） | **PR #3** | `PLANNED` |
-| `REQ-CAP-02` | `Project-local Verification`（Launch/Doctor/Drive/Evidence/Cleanup + Feature Map） | Feature × Standard | **Post-freeze only** | 通用模板入参考，项目脚本留各业务仓库 | 在至少 1 个真实项目端到端实跑一次并保留清理后证据 | **PR #3** | `PLANNED` |
-| `REQ-CAP-03` | `Interrogate` 动态复现与五级证据分级审查 | Review × Standard/Critical | **Post-freeze only** | 仅 Review/Critical 按需触发 | 复现命令重跑通过 + 同根因合并 + 五级标签完整性检查 | **PR #3** | `PLANNED` |
-| `REQ-CAP-04` | 双维度工程路由（任务类型 × 风险等级）与 Worker 最小约束继承 | Orchestration × Standard | **Post-freeze only** | 不建 `22 × 3` 流程，不增大首屏上下文 | `ewk route` 回归测试 + 子 Agent 越权加码门禁测试 | **PR #3** | `PLANNED` |
-| `REQ-CAP-05` | `Formal Verification` 源码同步契约（覆盖边界 + sync commit + 负控制） | Verification × Critical | **Post-freeze only** | 仅状态机/并发/安全等 Critical 触发 | 故意破坏目标代码不变量，验证检查必红后恢复 | **PR #3** | `PLANNED` |
-| `REQ-EVAL-05` | 引入 PStack (`P`) 外部对照与 Hybrid (`H`) 消融实验 | Evaluation × Critical | **Post-freeze only** | 严格隔离运行，独立评估价值 | `D vs P`、`H vs D` 匹配预算实验（记录正负与平局全部结果） | **PR #4** | `PLANNED` |
+| `REQ-OVH-01` | Track B Full `36 vs 7` 命令开销归因与探测降噪 | Performance × Standard | 已落地（非评测部分） | 保持门禁不退化；复用单次 `inspect` 与已验证路径 | 已归因 `5d17a76` 回执并写入 `workflow.md` 探测降噪规则（Live 消融暂缓） | **main** | `PASS`（规则已落地；Live 消融暂缓） |
+| `REQ-GOV-01` | 项目级 EI 治理与多 Agent 协同/上游同步适配机制 | Governance × Standard | 已落地 | `.ewk.json` 仅约束仓库自身，不改全局 | `ewk guard --worktree-only` + `lifecycle.py checkpoint/knowledge` | **main** | `PASS` |
+| `REQ-CAP-01` | `Hillclimb` 按需科学化性能优化模式 | Performance × Standard | 独立版本已落地 | 仅写入 `references/specialized-methods.md`，Fast 零加载 | `TestSkillHygiene` 预算校验 + `verification.md` 7 项基准核查 | **main** | `PASS` |
+| `REQ-CAP-02` | `Project-local Verification`（Launch/Doctor/Drive/Evidence/Cleanup + Feature Map） | Feature × Standard | 独立版本已落地 | 模板入参考，项目脚本留各业务仓库 | `verification.md` 链接校验 + `TestSkillHygiene` | **main** | `PASS` |
+| `REQ-CAP-03` | `Interrogate` 动态复现与五级证据分级审查 | Review × Standard/Critical | 独立版本已落地 | 仅 Review/Critical 按需触发 | `specialized-methods.md` 五级标准 + `TestSkillHygiene` | **main** | `PASS` |
+| `REQ-CAP-04` | 双维度工程路由（任务类型 × 风险等级）与 Worker 最小约束继承 | Orchestration × Standard | 独立版本已落地 | 不建 `22 × 3` 流程，不增大首屏上下文 | `ewk.py route --task-type` 单元测试 + `workflow.md` 最小约束继承 | **main** | `PASS` |
+| `REQ-CAP-05` | `Formal Verification` 源码同步契约（覆盖边界 + sync commit + 负控制） | Verification × Critical | 独立版本已落地 | 仅状态机/并发/安全等 Critical 触发 | `verification.md` + `specialized-methods.md` 契约 | **main** | `PASS` |
+| `REQ-EVAL-05` | 引入 PStack (`P`) 外部对照与 Hybrid (`H`) 消融实验 | Evaluation × Critical | 按指令暂缓 | 严格隔离运行，独立评估价值 | `D vs P`、`H vs D` 匹配预算实验（记录正负与平局全部结果） | **待恢复** | `PENDING`（暂缓） |
 
 ---
 

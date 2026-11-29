@@ -91,7 +91,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 
 - **Category** Core Engineering
 - **Tier** CORE
-- **Capabilities** engineering-workflow, implementation, debugging, verification, risk-routing, quality-gates, repository-synchronization, integration-deployment, worktree-governance, context-checkpoint, knowledge-distillation
+- **Capabilities** engineering-workflow, implementation, debugging, verification, risk-routing, quality-gates, repository-synchronization, integration-deployment, worktree-governance, context-checkpoint, knowledge-distillation, hillclimb-optimization, project-local-verification, adversarial-review, formal-verification-contract, two-dimensional-routing
 - **Triggers** Substantive implementation, bug fixes, verification and delivery.
 - **Non goals** Simple questions and domain-specific workflow rules.
 - **Source** https://github.com/Koooki3/Engineering-Infrastructure
@@ -105,8 +105,8 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Conflicts** None recorded
 - **Trust** Bundled core
 - **Status** BUNDLED
-- **Verified** 2026-11-26
-- **Version** `f3bf264d808700f6aa84e4253b1c2626e44ff138e34fc617f63dd0210ef251b7`
+- **Verified** 2026-11-29
+- **Version** `acc41a3729736d6709d4c4a09729ad2c3f97d940b9156085903c43d17d3e25e8`
 
 ## team-mode
 
@@ -273,7 +273,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Conflicts** None recorded
 - **Trust** Bundled core
 - **Status** BUNDLED
-- **Verified** 2026-11-26
+- **Verified** 2026-11-29
 - **Version** `afd40bd953fdef409d52f9f7fc382c4791cb5b83ff42eeaf4e64def9e50f8acf`
 
 ## playwright
@@ -315,7 +315,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Conflicts** None recorded
 - **Trust** Bundled core
 - **Status** BUNDLED
-- **Verified** 2026-11-26
+- **Verified** 2026-11-29
 - **Version** `4553834a6e3bc69c9eb7d53b9053d1d6f328ac801575ff5598e2f93eb45d16c2`
 
 ## skills-maintenance
