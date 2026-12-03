@@ -1,5 +1,10 @@
 # Changelog
 
+## Verification inputs and tool startup
+
+- Bind selected verification input files with repeatable `ewk run --input FILE`. `ewk check` reports changed or missing inputs as stale even when the Git state is current.
+- Record executable startup failures as `BLOCKED` evidence. Resolve explicit relative executable paths against the target repository.
+
 ## Selective methodology and two-dimensional routing
 
 - Add on-demand `specialized-methods.md` reference covering two-dimensional routing (`Task Type × Risk Tier`), Hillclimb iterative optimization, Project-local Verification (`Launch/Doctor/Drive/Evidence/Cleanup` + Feature Map), Interrogate five-level evidence grading, and Formal Verification negative-control/sync-commit contracts.

@@ -21,6 +21,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import time
@@ -130,6 +131,25 @@ def save_evidence(path, data):
     os.replace(tmp, path)
 
 
+def input_hashes(repo, paths, evidence):
+    """Fingerprint explicitly selected files relative to the target repository."""
+    excluded = {_norm(evidence), _norm(evidence + ".tmp")}
+    result = {}
+    for name in paths:
+        path = os.path.join(repo, name)
+        try:
+            if _norm(path) in excluded or not stat.S_ISREG(os.lstat(path).st_mode):
+                raise ValueError("expected a regular file separate from the evidence")
+            digest = hashlib.sha256()
+            with open(path, "rb") as source:
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    digest.update(block)
+            result[name] = digest.hexdigest()
+        except (OSError, ValueError) as err:
+            raise ValueError(f"cannot fingerprint input {name!r}: {err}") from err
+    return result
+
+
 def kill_tree(proc):
     try:
         if os.name == "nt":
@@ -151,9 +171,8 @@ def cmd_run(a):
         return 2
     cmd = list(a.cmd)
     repo = os.path.abspath(a.repo)
-    exe = shutil.which(cmd[0])
-    if exe is None and (os.sep in cmd[0] or "/" in cmd[0]):
-        exe = shutil.which(os.path.join(repo, cmd[0]))
+    executable = os.path.join(repo, cmd[0]) if os.path.dirname(cmd[0]) else cmd[0]
+    exe = shutil.which(executable)
     ev_path = os.path.abspath(a.evidence)
     try:
         data = load_evidence(ev_path)
@@ -169,7 +188,16 @@ def cmd_run(a):
     t0 = time.monotonic()
     note = a.note or ""
     tail = ""
-    if exe is None:
+    inputs = {}
+    try:
+        inputs = input_hashes(repo, a.input, ev_path)
+        input_error = None
+    except ValueError as err:
+        input_error = str(err)
+    if input_error is not None:
+        code, status = 2, "BLOCKED"
+        note = " ".join(filter(None, (note, input_error)))
+    elif exe is None:
         code, status = 127, "BLOCKED"
         note = (note + " " if note else "") + f"executable not found: {cmd[0]}"
     else:
@@ -178,20 +206,25 @@ def cmd_run(a):
             kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
         else:
             kw["start_new_session"] = True
-        proc = subprocess.Popen([exe, *cmd[1:]], **kw)
         try:
-            out, _ = proc.communicate(timeout=a.timeout)
-            code = proc.returncode
-            status = "PASS" if code == 0 else "FAIL"
-        except subprocess.TimeoutExpired:
-            kill_tree(proc)
+            proc = subprocess.Popen([os.path.abspath(exe), *cmd[1:]], **kw)
+        except OSError as err:
+            code, status = 126, "BLOCKED"
+            note = " ".join(filter(None, (note, f"executable could not start: {err}")))
+        else:
             try:
-                out, _ = proc.communicate(timeout=10)
+                out, _ = proc.communicate(timeout=a.timeout)
+                code = proc.returncode
+                status = "PASS" if code == 0 else "FAIL"
             except subprocess.TimeoutExpired:
-                out = b""
-            code, status = 124, "FAIL"
-            note = (note + " " if note else "") + f"timeout after {a.timeout}s; process tree killed"
-        tail = out.decode("utf-8", "replace")[-TAIL_CHARS:]
+                kill_tree(proc)
+                try:
+                    out, _ = proc.communicate(timeout=10)
+                except subprocess.TimeoutExpired:
+                    out = b""
+                code, status = 124, "FAIL"
+                note = (note + " " if note else "") + f"timeout after {a.timeout}s; process tree killed"
+            tail = out.decode("utf-8", "replace")[-TAIL_CHARS:]
     after = state_id(repo, [ev_path])
     if status == "PASS" and is_git and (before is None or after is None):
         status = "FAIL"
@@ -203,6 +236,15 @@ def cmd_run(a):
             "command changed the working tree, so this PASS does not describe the resulting state; "
             "re-run (ignore build outputs in .gitignore)")
         code = code or 1
+    if status == "PASS" and inputs:
+        try:
+            current_inputs = input_hashes(repo, inputs, ev_path)
+            if current_inputs != inputs:
+                changed = next(name for name in inputs if inputs[name] != current_inputs[name])
+                raise ValueError(f"input changed during verification: {changed!r}")
+        except ValueError as err:
+            code, status = 1, "FAIL"
+            note = " ".join(filter(None, (note, str(err))))
     rec = {
         "id": a.id,
         "cmd": cmd,
@@ -217,10 +259,12 @@ def cmd_run(a):
         "note": note,
         "output_tail": tail,
     }
+    if inputs:
+        rec["inputs"] = inputs
     data["records"].append(rec)
     save_evidence(ev_path, data)
     print(f"[{status}] {a.id} exit={code} {rec['duration_s']}s state={after or 'unbound'}")
-    return code if status != "BLOCKED" else 127
+    return code
 
 
 def cmd_check(a):
@@ -260,6 +304,21 @@ def cmd_check(a):
                 problems.append(f"{rid}: repo state unavailable, cannot confirm PASS is current")
             elif r["state"] != cur:
                 problems.append(f"{rid}: STALE (recorded {r['state']}, current {cur}); re-run")
+            recorded = r.get("inputs", {})
+            if not isinstance(recorded, dict) or any(
+                not name or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)
+                for name, digest in recorded.items()
+            ):
+                problems.append(f"{rid}: malformed input fingerprints")
+                continue
+            if recorded:
+                try:
+                    current = input_hashes(repo, recorded, ev_path)
+                    for name in recorded:
+                        if recorded[name] != current[name]:
+                            problems.append(f"{rid}: STALE input {name!r}; re-run")
+                except ValueError as err:
+                    problems.append(f"{rid}: STALE input; {err}")
     for rid in [x for x in (a.require or "").split(",") if x]:
         r = seen.get(rid)
         if r is None:
@@ -510,6 +569,8 @@ def main(argv=None):
     r.add_argument("--repo", default=".")
     r.add_argument("--timeout", type=float, default=600)
     r.add_argument("--note", default="")
+    r.add_argument("--input", action="append", default=[], metavar="FILE",
+                   help="bind a verification input file by SHA-256 (repeatable, relative to --repo)")
     r.add_argument("cmd", nargs=argparse.REMAINDER)
     c = sp.add_parser("check", help="validate evidence against current state")
     c.add_argument("--evidence", required=True)

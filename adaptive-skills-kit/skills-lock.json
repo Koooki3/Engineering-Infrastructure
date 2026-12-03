@@ -588,7 +588,7 @@
   "schema": 1,
   "sha256": {
     "adaptive-skills": "4553834a6e3bc69c9eb7d53b9053d1d6f328ac801575ff5598e2f93eb45d16c2",
-    "engineering-workflow": "1d2f44b0b75b22f0ddc2aea71f434174e359fec7fe6aecdd357d8213c075b4e5",
+    "engineering-workflow": "4f94b52e9f344a6f925bc88b0d3d288160491b96e296b93c955af213c939074b",
     "pr-authoring": "afd40bd953fdef409d52f9f7fc382c4791cb5b83ff42eeaf4e64def9e50f8acf"
   }
 }

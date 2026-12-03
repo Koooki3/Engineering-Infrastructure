@@ -196,6 +196,47 @@ class TestRunCheck(Repo):
 
 
 class TestReviewRegressions(Repo):
+    def test_ignored_artifact_is_bound_by_content(self):
+        self.write(".gitignore", "dist/\n")
+        self.write("dist/package.bin", b"first", mode="wb")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "commit", "-qm", "ignore distribution")
+        command = ("run", "--evidence", self.ev, "--id", "probe", "--repo", self.repo,
+                   "--input", "dist/package.bin", "--", PY, "-c", "pass")
+        run = ewk(*command, cwd=self.tmp.name)
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        check = ("check", "--evidence", self.ev, "--repo", self.repo, "--require", "probe")
+        self.assertEqual(ewk(*check).returncode, 0)
+        self.write("dist/package.bin", b"other", mode="wb")
+        self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+        stale = ewk(*check)
+        self.assertEqual(stale.returncode, 1)
+        self.assertIn("STALE input", stale.stdout)
+        os.unlink(os.path.join(self.repo, "dist", "package.bin"))
+        self.assertEqual(ewk(*check).returncode, 1)
+
+    def test_input_change_during_command_and_missing_input_block_pass(self):
+        self.write(".gitignore", "artifact.bin\n")
+        self.write("artifact.bin", b"before", mode="wb")
+        args = ("run", "--evidence", self.ev, "--repo", self.repo, "--input", "artifact.bin")
+        r = ewk(*args, "--id", "mutates", "--", PY, "-c", "open('artifact.bin','wb').write(b'after')")
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("input changed", jload(self.ev)["records"][0]["note"])
+        os.unlink(os.path.join(self.repo, "artifact.bin"))
+        r = ewk(*args, "--id", "missing", "--", PY, "-c", "print('unexpected execution')")
+        self.assertNotEqual(r.returncode, 0)
+        record = jload(self.ev)["records"][1]
+        self.assertEqual(record["status"], "BLOCKED")
+        self.assertEqual(record["output_tail"], "")
+
+    @unittest.skipIf(os.name == "nt", "POSIX executable with an unavailable interpreter")
+    def test_spawn_failure_is_recorded(self):
+        self.write("probe", "#!/nonexistent/ewk-test-interpreter\n")
+        os.chmod(os.path.join(self.repo, "probe"), 0o755)
+        result = ewk("run", "--evidence", self.ev, "--repo", self.repo, "--id", "spawn", "--", "./probe")
+        self.assertEqual(result.returncode, 126, result.stdout + result.stderr)
+        self.assertEqual(jload(self.ev)["records"][0]["status"], "BLOCKED")
+
     def test_command_that_mutates_tree_is_not_a_pass(self):
         r = ewk("run", "--evidence", self.ev, "--id", "m", "--repo", self.repo, "--", PY, "-c",
                 "open('made.txt','w').write('x')")
