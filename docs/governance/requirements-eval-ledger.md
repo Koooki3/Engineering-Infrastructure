@@ -1,6 +1,7 @@
 # 需求体系与 EI-Eval 耦合台账
 
-**历史评测冻结基线**：`5d17a76` · **当前生产演进基线**：`main`（`c1acec0` 及后续 F10–F16 收口）  
+**历史评测冻结基线**：`5d17a76` · **最近验收的生产分发基线**：`77af616`
+
 **维护原则**：规范评估先行，需求与评估用例/验收门禁强耦合；任何新增能力默认 **零上下文膨胀**（按需加载）。  
 **状态口径**：明确区分 **实现/规范状态**（`IMPLEMENTATION_PASS` / `IN_PROGRESS` / `NOT_RUN`）与 **真实场景验证状态**（`VALIDATION_PASS` / `NOT_RUN` / `DEFERRED`），不以文件存在或单测通过冒充真实工程效果验收。当前 Live 模型评测按用户指令暂缓。
 
@@ -37,3 +38,14 @@ EI 坚持**以风险等级（Fast / Standard / Critical）为主轴**，在 Post
 | **Desktop / UI / App** | 局部修补 + 构建与相关单测 | 真实入口启动验证 + 前后截图/状态转换对照 | Project-local Verification（Launch/Doctor/Drive/Cleanup）+ Visual Parity |
 | **State Machine / Concurrency** | 强制升档（**禁止走 Fast**） | 属性/并发测试 + 竞态复现 | `Formal Verification`（模型/不变量 + 同步 Commit + 故意破坏负控制） |
 | **Release / Global Sync** | 强制升档（**禁止走 Fast**） | 隔离 HOME 验测 + `plan/apply/verify` | 独立 Worktree 集成 + 事务回滚演练 + 运行时探针 + 显式用户授权 |
+
+## 3. 增量维护审查待观察项
+
+2026-12-03 接受 `77af616` 作为稳定分发基线。以下为非阻塞的静态审查发现，等待实际项目使用触发。Live 模型评测继续暂缓。 [增量提交](https://github.com/Koooki3/Engineering-Infrastructure/commit/77af61691d21baf84c4d7501dac6661995fe2220) · [主 CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47110215014)
+
+| 编号 | 优先级 | 已知边界 | 后续触发条件 |
+| --- | --- | --- | --- |
+| F17 | P2 | `--input` 核对运行前后及复核时的内容，期间 A → B → A 的变化可能漏检。 | 有实际任务要求全过程不可变时，先复用既有隔离产物、部署契约和运行时探测。 |
+| F18 | P2 | `ewk check` 会检查整份证据中的 PASS。新的通过记录无法覆盖同文件内旧记录的过期状态。 | 进入新的产物验证周期时，使用新证据文件，并按项目规则归档旧记录。 |
+| F19 | P2 | 进程无法启动的新增回归仅在 POSIX 动态验证。调用目录和目标仓库有同名工具的情景也缺专门回归。 | 出现可复现的 Windows 启动或寻址问题时补针对性测试。 |
+| F20 | P3 | `--input` 已在验证参考中说明，CORE 入口尚未直接提示。 | 下一次实际维护入口时，检查是否需要用简短的 `--input` 提示替换现有提示。 |
