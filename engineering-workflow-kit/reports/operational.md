@@ -112,3 +112,26 @@ instruction blocks each remained 766 bytes. Registry/CORE packaging reuses one c
 payload and repeat apply leaves managed content and transaction history intact.
 Required-reference closure size, total I/O, physical disk use and model resources were unmeasured.
 The results support a smaller distribution and fewer repeated CORE reads.
+
+## V3 production closeout
+
+The production source baseline is [`e50d68b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/e50d68b997dc70e6b9c4b434bd643e1d553adf79). Its shared runtime fingerprint is `da14da2808568d6c70b9ac77dc9da13430ba1b14d9cff6331a0ef58dc0805c4b`. Later report and ledger edits can move the source HEAD without changing these installed bytes. The previous deployed source was `b87c01f` and its rollback snapshots remain available. The historical evaluation still pins `5d17a76`.
+
+| Host | Existing adapters | Installed checks | Repeat deployment | Rollback preflight |
+| --- | --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | Verify OK. Both installed PNGs match source bytes. | Zero changes and no new transaction | 6/6 targets |
+| WSL | Antigravity, Claude Code, Codex | Verify OK. Both installed PNGs match source bytes. | Zero changes and no new transaction | 5/5 targets |
+
+Both hosts kept `REPORT_ONLY`, preserved managed rules, and verified the same distribution hash. Codex located all three published CORE Skills on both hosts and ran the installed lifecycle entry point. Other agents were verified at install level. Actual rollback from the candidate to `b87c01f` ran in isolated homes and restored the previous runtime and user-rule bytes. The shared runtime remains at 52 files and 700,456 logical bytes, 27.7% below the pre-V3 stable distribution.
+
+| V3 gate | Closeout result |
+| --- | --- |
+| G1 Correctness | The old installer failed the PNG byte comparison. It passes after the fix, with byte-for-byte confirmation at both production installations. |
+| G2 Trusted acceptance | Independent committed guardrails passed in OBSERVE for the exact fix commit. A separate WSL run used 106 frozen `b87c01f` tests with read-only source, no network and temporary writes. Nine isolated CLI comparisons also matched. The object guard covers committed content. Behavior results apply to the exercised contracts. |
+| G3 Compatibility | Frozen tests, native CLI comparisons, isolated upgrades and actual rollbacks passed. |
+| G4 Runtime | Both installed CLIs passed offline maintenance checks and Codex discovery plus lifecycle inspection. No additional business project or model trial was run. |
+| G5 Regression | [Four CI jobs passed](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47281976576), including the catalog check and frozen evidence checks. |
+| G6 Architecture and footprint | Three CORE Skills and 20 registry entries remain. Distribution retains the six-file reduction and reuses the verified CORE snapshot. Broader refactoring remains driven by observed need. |
+| G7 Deployment and recovery | The seven existing adapters were updated. Production rollback preflight and isolated rollback are recorded separately above. |
+| G8 Resource evidence | The preceding table reports the existing V3 measurements and their thresholds. The closeout verified the updated payload size and no-op apply. Whole-system performance and physical storage were unmeasured. |
+| G9 Historical and security boundaries | The historical evaluation files stayed byte-identical. Live evaluation remains deferred and independent review remains in OBSERVE. |
