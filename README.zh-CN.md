@@ -18,7 +18,7 @@
 
 | Kit | 实际作用 |
 | --- | --- |
-| [Engineering Workflow](engineering-workflow-kit/README.md) | 按风险选择流程，把检查结果绑定到源码状态，并支持隔离集成、运行版本核对和恢复。 |
+| [Engineering Workflow](engineering-workflow-kit/README.md) | 按风险选择流程，把检查结果绑定到工作树和选定的构建输入，并支持隔离集成、运行版本核对和恢复。 |
 | [Adaptive Skills](adaptive-skills-kit/README.md) | 优先复用本机能力，遇到缺口时查阅版本锁定的目录，按授权隔离暂存和审核。 |
 | [PR Authoring](pr-authoring-kit/README.md) | 根据上游规范把改动和验证证据整理成便于审查的 PR。 |
 
@@ -34,11 +34,15 @@ python tools/setup.py apply --agents codex claude opencode antigravity
 python tools/setup.py verify
 ```
 
-在没有项目级配置的目录开一个新会话，确认三项 CORE Skill 已被运行时发现。全局路径、历史部署迁移、回滚和新机器恢复见 [BOOTSTRAP](BOOTSTRAP.md)。盘点、更新、停用和反馈见 [OPTIMIZE](OPTIMIZE.md)。
+在没有安装项目级 EI 的目录开一个新会话，确认运行时能找到三项 CORE Skill。检查依赖 Git 忽略的构建文件或外部产物时，用 `ewk.py run --input FILE` 绑定实际输入，后续内容变化会使证据失效。发现路径、迁移和回滚见 [BOOTSTRAP](BOOTSTRAP.md)，日常维护见 [OPTIMIZE](OPTIMIZE.md)。
 
 ## 实测结果
 
-**八个生命周期场景全部通过。** 仅检查产物是否存在会漏掉安装内容漂移，仅检查 Git 工作树是否干净会漏掉输入引用变化。运行时检查识别了这两类问题，安装失败后也恢复了此前验证通过的版本。
+**Windows 和 WSL 各通过八个生命周期场景。** 仅检查产物是否存在会漏掉安装内容漂移，仅检查 Git 工作树是否干净会漏掉输入引用变化。运行时检查识别了这两类问题，安装失败后也恢复了此前验证通过的版本。
+
+V3 的共享运行时减少六个文件，逻辑体积较上一稳定版缩小约 **28%**。两端的隔离升级均保留了已安装 CLI 的离线维护能力，重复部署未重写受管文件，回滚恢复了上一版运行时和用户规则的原始字节。[实机验收记录](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md)
+
+### 历史 Codex 配对试验
 
 六项 Codex 配对试验中，**原生组和完整组均通过 3/6**。完整组每对任务的耗时差中位数为 **+9.7 秒**。这轮小样本评测展示了哪些检查能补足工程验证，以及它们带来的额外开销。
 
@@ -46,4 +50,4 @@ python tools/setup.py verify
 
 [英文技术报告](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/REPORT.md) · [任务结果与数据](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/RESULTS.md) · [复现说明](https://github.com/Koooki3/Engineering-Infrastructure/tree/main/evaluation)
 
-[验证命令](README.md#verification) · [本轮验证记录](engineering-workflow-kit/reports/vnext.md) · [图稿](docs/diagrams) · [变更记录](CHANGELOG.md) · [Apache-2.0](LICENSE)
+[验证命令](README.md#verification) · [独立验收流程](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md#独立验收) · [图稿](docs/diagrams) · [变更记录](CHANGELOG.md) · [Apache-2.0](LICENSE)

@@ -69,3 +69,18 @@ Windows (four adapters: `antigravity`, `claude`, `codex`, `opencode`) and WSL (t
 Local desktop delivery records separated the PR head, integration candidate, and installed version. Browser-extension records separated the fast repository checks from packaged-browser and live-page checks. A Python CLI deployment verified its wheel in an isolated install. Across these cases, a clean Git state could coexist with a changed verification input. EWK now binds selected input files by content and reports stale evidence when the bytes change or the file disappears. The native Codex smoke trace also recorded missing commands during both sessions, motivating an explicit startup-failure record. The regression fixture covers an ignored file changing while Git stays clean and a child executable that cannot start. [Native smoke results](../../evaluation/REPORT.md#v02-native-codex-integration-smoke-pair)
 
 The November 30 Claude Code release added a warning that earlier unpushed work may be missing when a self-hosted subagent resumes in a new process. This supports rechecking the worktree and inputs on resume. The December 2 Codex release added fail-closed behavior for supported synchronous pre-tool hooks. This rollout places the check in the shared verifier, where the Windows and WSL adapters can use it without host-specific hook configuration. The trace-to-regression workflow also follows OpenAI's November 30 trace-grading transition guidance. [Claude Code v2.1.333](https://github.com/anthropics/claude-code/releases/tag/v2.1.333) · [Codex CLI 0.173.0](https://github.com/openai/codex/releases/tag/rust-v0.173.0) · [OpenAI trace grading](https://developers.openai.com/api/docs/guides/trace-grading)
+
+## V3 isolated acceptance
+
+The V3 implementation at `d811080` was tested against source baseline `cdee8b1` and stable distribution `77af616`. Windows passed 108 tests and skipped one POSIX case. WSL passed all 109 tests. Each host passed eight offline lifecycle scenarios with 67 assertions. A separate nine-case comparison matched the previous version's exit codes, output, and ordinary evidence semantics.
+
+The new evidence checks cover a staged change canceled in the worktree, a clean submodule checked out at a different commit, relative inputs recorded from a nested directory, and a shared receipt update arriving while another verification is running. A stale input also makes the knowledge gate and promotion check fail. Independent committed-object verification uses the baseline policy and exact commit identities. Changes to verification controls are reviewed separately from the GitHub test matrix. [Review procedure](../../docs/governance/multi-agent-playbook.md#独立验收)
+
+| Check | Observed result |
+| --- | --- |
+| Shared runtime | 58 → 52 files. About 28% fewer logical bytes. The two diagrams used by this distribution's README remain available offline. |
+| On-demand entry | Engineering Workflow decreased from 6,315 to 6,148 UTF-8 bytes. The Adaptive Skills and PR Authoring entries stayed the same. |
+| Isolation and recovery | Upgraded from the old distribution on both hosts. The installed CLI supported offline catalog checks, a zero-change repeat plan, and a no-op apply. Actual rollback restored the original runtime and user-rule bytes. |
+| Runtime cost | Each host ran seven alternating samples per case. All nine default-path medians were within the baseline noise thresholds. |
+
+The 2026 Codex pilot remains a separate historical experiment. V3 did not run a new model evaluation.

@@ -18,7 +18,7 @@ An upstream ref moves while a feature is still in progress. Engineering Workflow
 
 | Kit | What it gives your agent |
 | --- | --- |
-| [Engineering Workflow](engineering-workflow-kit/README.md) | Risk-based workflow, checks tied to source state, isolated integration, runtime freshness probes, and recovery. |
+| [Engineering Workflow](engineering-workflow-kit/README.md) | Risk-based workflow with checks tied to the worktree and selected build inputs, isolated integration, runtime verification, and recovery. |
 | [Adaptive Skills](adaptive-skills-kit/README.md) | Find installed capabilities first, consult a pinned catalog when a gap remains, and stage approved versions for review. |
 | [PR Authoring](pr-authoring-kit/README.md) | Turn the change and its evidence into a reviewable PR that respects upstream policy. |
 
@@ -34,11 +34,15 @@ python tools/setup.py apply --agents codex claude opencode antigravity
 python tools/setup.py verify
 ```
 
-Open a fresh agent session in a project and check the three CORE Skills. See [BOOTSTRAP](BOOTSTRAP.md) for discovery paths, state location, migration, and rollback. See [OPTIMIZE](OPTIMIZE.md) for drift checks, updates, retirement, and feedback.
+Open a fresh agent session in a project without a local EI install and check that the three CORE Skills are discoverable. When a check depends on an ignored build file or an external artifact, bind it with `ewk.py run --input FILE` so a later change invalidates the evidence. See [BOOTSTRAP](BOOTSTRAP.md) for discovery, migration, and rollback, and [OPTIMIZE](OPTIMIZE.md) for ongoing maintenance.
 
 ## Measured results
 
-**Eight lifecycle scenarios passed.** An existence check missed a changed deployment, and a clean Git status missed a moved input ref. Runtime verification detected both. The failed-install scenario recovered the previously verified release.
+**Eight lifecycle scenarios passed on both Windows and WSL.** An existence check missed a changed deployment, and a clean Git status missed a moved input ref. Runtime verification detected both. The failed-install scenario recovered the previously verified release.
+
+The V3 distribution ships six fewer files in its shared runtime and uses about **28% fewer logical bytes** than the previous stable distribution. On both hosts, an isolated upgrade kept the installed CLI usable offline, a repeat apply left managed files untouched, and rollback restored the earlier runtime and user rule bytes. [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md)
+
+### Historical Codex pilot
 
 The six-task Codex pilot recorded **3/6 accepted artifacts for Native and 3/6 for Full**. Full took a median **9.7 seconds longer per pair**. The per-task results show where the additional workflow changed time and effort.
 
@@ -54,7 +58,7 @@ python -I -B -W error::ResourceWarning -m unittest discover -s adaptive-skills-k
 python -B tools/setup.py sync-reference --check
 ```
 
-CI runs offline checks on Ubuntu and Windows. Filesystem verification and agent discovery are separate checks. Review the [vNext verification record](engineering-workflow-kit/reports/vnext.md) for concrete evidence and platform limits.
+CI runs offline checks on Ubuntu and Windows. `setup.py verify` checks installed files. Check discovery in the target agent separately. For repository maintainers, the committed-object verifier applies a pinned baseline policy to an exact candidate in an independent review. [Review procedure](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md#独立验收)
 
 The workflow draws from [Lauren Tan's engineering talk](https://ai.engineer/code/2026/talks/lauren-tan), [OpenAI's harness engineering](https://openai.com/index/harness-engineering/), and the [Agent Skills specification](https://agentskills.io/specification).
 
