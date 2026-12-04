@@ -1,5 +1,10 @@
 # Changelog
 
+## Distribution integrity follow-up
+
+- Preserve the original bytes of both bundled PNG assets. Compare installed images with their source files in the offline maintenance test.
+- Include lifecycle, global deployment, transaction recovery, and catalog inputs among the controls that require independent review when changed.
+
 ## Evidence state correctness
 
 - Bind verification to the repository root, staged and unstaged state, and each initialized submodule's checked-out commit and changes. The fingerprint format for dirty trees has changed. Re-run any dirty-tree receipts that report stale.

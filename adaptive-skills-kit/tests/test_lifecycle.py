@@ -104,6 +104,9 @@ class Lifecycle(unittest.TestCase):
         diagrams = runtime / 'docs/diagrams'
         self.assertEqual({file.name for file in diagrams.iterdir()},
                          {'engineering-infrastructure.png', 'ei-eval-pilot.png'})
+        for image in diagrams.iterdir():
+            self.assertEqual(image.read_bytes(), (SOURCE / 'docs/diagrams' / image.name).read_bytes(),
+                             image.name)
         self.assertEqual(installed('sync-reference', '--check')['catalog'], 'OK')
         self.assertEqual(installed('verify')['integrity'], 'OK')
         self.assertEqual(installed('plan', *agents)['changes'], [])

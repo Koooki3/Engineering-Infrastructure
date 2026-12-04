@@ -84,3 +84,31 @@ The new evidence checks cover a staged change canceled in the worktree, a clean 
 | Runtime cost | Each host ran seven alternating samples per case. All nine default-path medians were within the baseline noise thresholds. |
 
 The 2026 Codex pilot remains a separate historical experiment. V3 did not run a new model evaluation.
+
+## V3 resource comparison
+
+The fixed workload compared source baseline `cdee8b1` and V3 `b87c01f` on each host.
+Windows used Python 3.12.8 and WSL used Python 3.14.4. Each host ran seven baseline calibration
+samples and seven alternating samples per version and case. The predeclared tolerance for a
+median increase was the larger of 15% of the calibration median or the calibration range width.
+Cells give the baseline and candidate medians and observed ranges in milliseconds.
+
+| Case | Windows baseline → V3 | Tolerance | WSL baseline → V3 | Tolerance |
+| --- | ---: | ---: | ---: | ---: |
+| state | 198.5 [188.8, 204.0] → 203.0 [190.0, 213.5] | 489.4 | 11.6 [10.4, 16.3] → 11.1 [10.2, 12.7] | 2.3 |
+| route | 97.6 [93.7, 100.9] → 100.0 [96.3, 103.2] | 15.9 | 44.3 [42.2, 49.6] → 46.0 [42.6, 51.0] | 6.3 |
+| inspect | 589.4 [545.2, 620.2] → 574.8 [559.8, 597.8] | 94.8 | 70.1 [68.3, 73.5] → 72.4 [66.3, 77.2] | 10.1 |
+| run | 600.6 [560.2, 646.4] → 613.3 [591.4, 655.6] | 91.8 | 68.9 [65.0, 73.7] → 70.4 [67.1, 84.3] | 10.3 |
+| check 4mib | 316.3 [301.6, 333.7] → 304.7 [299.2, 312.0] | 46.1 | 55.1 [52.8, 69.0] → 56.1 [52.8, 61.0] | 8.3 |
+| verify | 252.1 [248.7, 272.4] → 255.6 [253.8, 260.6] | 38.6 | 81.4 [78.8, 92.2] → 79.2 [77.6, 89.6] | 11.9 |
+| repeat plan | 299.1 [289.7, 314.2] → 283.0 [282.5, 333.7] | 44.7 | 88.4 [82.9, 116.1] → 85.3 [81.8, 89.1] | 13.0 |
+| repeat apply | 478.0 [460.8, 546.6] → 453.6 [447.7, 469.2] | 71.0 | 103.0 [98.2, 109.3] → 96.8 [86.8, 115.4] | 15.1 |
+| bundle | 204.7 [195.2, 215.3] → 185.5 [183.9, 193.8] | 30.5 | 73.8 [64.7, 82.0] → 71.4 [61.9, 80.4] | 12.2 |
+
+All nine medians stayed within their host-specific tolerances. The clean EWK state check
+started five Git subprocesses in both versions. The three CORE entry sizes were
+6,315 → 6,148, 1,585 → 1,585 and 19,452 → 19,452 UTF-8 bytes. The seven managed global
+instruction blocks each remained 766 bytes. Registry/CORE packaging reuses one captured
+payload and repeat apply leaves managed content and transaction history intact.
+Required-reference closure size, total I/O, physical disk use and model resources were unmeasured.
+The results support a smaller distribution and fewer repeated CORE reads.

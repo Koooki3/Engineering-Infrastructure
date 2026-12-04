@@ -17,10 +17,15 @@ CONTROLS = (
     ".ewk.json",
     ".gitattributes",
     ".github/workflows/",
+    "tools/setup.py",
     "tools/verify_candidate.py",
     "tools/test_verify_candidate.py",
     "engineering-workflow-kit/engineering-workflow/scripts/ewk.py",
+    "engineering-workflow-kit/engineering-workflow/scripts/lifecycle.py",
     "engineering-workflow-kit/tests/",
+    "adaptive-skills-kit/adaptive-skills/tools/",
+    "adaptive-skills-kit/skills-lock.json",
+    "adaptive-skills-kit/skills-registry.json",
     "adaptive-skills-kit/tests/",
 )
 OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")

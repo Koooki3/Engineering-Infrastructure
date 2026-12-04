@@ -165,10 +165,12 @@ def bundle(source):
                 'engineering-workflow-kit/reports/recovery.md',
                 'engineering-workflow-kit/reports/validation-and-deployment.md',
                 'pr-authoring-kit/README.md', 'adaptive-skills-kit/skills-registry.json',
-                'adaptive-skills-kit/skills-lock.json', 'adaptive-skills-kit/skills reference.md',
-                'docs/diagrams/engineering-infrastructure.png', 'docs/diagrams/ei-eval-pilot.png']:
+                'adaptive-skills-kit/skills-lock.json', 'adaptive-skills-kit/skills reference.md']:
         check_path(source / rel)
         shared[rel] = (source / rel).read_bytes().replace(b'\r\n', b'\n')
+    for rel in ('docs/diagrams/engineering-infrastructure.png', 'docs/diagrams/ei-eval-pilot.png'):
+        check_path(source / rel)
+        shared[rel] = (source / rel).read_bytes()
     for rel in ('engineering-workflow-kit/tests', 'adaptive-skills-kit/tests'):
         for path, data in files(source / rel, portable=True).items():
             shared[f'{rel}/{path}'] = data

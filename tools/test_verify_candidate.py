@@ -96,3 +96,19 @@ class TrustedCandidate(unittest.TestCase):
         self.git("commit", "-qm", "unrelated", "--allow-empty")
         self.git("push", "-q", str(self.bare), "HEAD:refs/heads/unrelated")
         self.verify(candidate, "BLOCKED", base=self.git("rev-parse", "HEAD"))
+
+    def test_runtime_and_distribution_changes_require_review(self):
+        paths = (
+            "tools/setup.py",
+            "engineering-workflow-kit/engineering-workflow/scripts/lifecycle.py",
+            "adaptive-skills-kit/adaptive-skills/tools/global_setup.py",
+            "adaptive-skills-kit/adaptive-skills/tools/store.py",
+            "adaptive-skills-kit/skills-lock.json",
+            "adaptive-skills-kit/skills-registry.json",
+        )
+        for path in paths:
+            self.write(path, "{}\n" if path.endswith(".json") else "# Review fixture\n")
+        candidate = self.commit("update runtime and distribution controls")
+        report = self.verify(candidate, "REVIEW_REQUIRED")
+        self.assertEqual(set(report["controls"]), set(paths))
+        self.assertFalse(report["findings"])
