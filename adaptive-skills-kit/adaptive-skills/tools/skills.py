@@ -323,7 +323,7 @@ def run(args):
     if args.command == 'sync-reference':
         path = source / 'adaptive-skills-kit'
         entries = catalog.catalog(path)
-        lock = catalog.core_lock(source, path)
+        lock, _ = catalog.core_snapshot(source, entries)
         generated = {path / 'skills-lock.json': encode(lock), path / 'skills reference.md': catalog.reference(entries, lock)}
         for dest, data in generated.items():
             if args.check:

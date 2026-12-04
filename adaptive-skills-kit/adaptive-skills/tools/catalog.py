@@ -76,19 +76,19 @@ def catalog(root):
     return entries
 
 
-def core_lock(root, registry_dir):
+def core_snapshot(root, entries):
+    payloads = {}
     lock = {}
-    pinned = {}
-    for name, entry in catalog(registry_dir).items():
+    for name, entry in entries.items():
         if entry['tier'] != 'CORE':
-            if entry.get('pin'):
-                pinned[name] = entry['pin']
             continue
         path = root / entry['source_path']
         payload = files(path, portable=True)
         metadata(payload['SKILL.md'], name)
+        payloads[name] = payload
         lock[name] = fingerprint(payload)
-    return {'schema': 1, 'sha256': lock, 'reference': pinned}
+    pinned = {name: row['pin'] for name, row in entries.items() if row['tier'] != 'CORE' and row.get('pin')}
+    return {'schema': 1, 'sha256': lock, 'reference': pinned}, payloads
 
 
 def reference(entries, lock):

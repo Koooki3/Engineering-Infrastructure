@@ -1,5 +1,13 @@
 # Changelog
 
+## Evidence state correctness
+
+- Bind verification to the repository root, staged and unstaged state, and each initialized submodule's checked-out commit and changes. The fingerprint format for dirty trees has changed. Re-run any dirty-tree receipts that report stale.
+- Require unique evidence IDs and limit unbound PASS records to non-Git directories. Recheck evidence and its named inputs before accepting or promoting a verified lesson.
+- Preserve valid receipts when two commands try to append to the same evidence file. Keep relative inputs bound to the original directory within the worktree.
+- Treat executable documentation tooling and dependency manifests as engineering changes. The independent committed-object verifier uses the baseline policy and flags control changes for review.
+- Distribute the exact CORE bytes checked against the lock. Keep the README diagrams in the runtime and leave six unreferenced diagrams in source control only.
+
 ## Verification inputs and tool startup
 
 - Bind selected verification input files with repeatable `ewk run --input FILE`. `ewk check` reports changed or missing inputs as stale even when the Git state is current.

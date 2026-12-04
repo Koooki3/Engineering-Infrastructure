@@ -59,57 +59,76 @@ def in_git_repo(repo):
 
 
 def state_id(repo, exclude=(), _depth=0):
-    """HEAD, plus a content hash of uncommitted work. None if not a git repo."""
-    r = git(repo, "rev-parse", "HEAD")
+    """HEAD plus a hash of pending state, or None when state is unavailable."""
+    r = git(repo, "rev-parse", "--show-toplevel", "HEAD")
     if r is None or r.returncode != 0:
         return None
-    head = r.stdout.decode().strip()
-    top = git(repo, "rev-parse", "--show-toplevel")
-    root = top.stdout.decode().strip() if top and top.returncode == 0 else repo
+    root_raw, _, head = r.stdout.removesuffix(b"\n").rpartition(b"\n")
+    if not root_raw or not re.fullmatch(rb"(?:[0-9a-f]{40}|[0-9a-f]{64})", head):
+        return None
+    root = os.fsdecode(root_raw)
+    if _depth and _norm(root) != _norm(repo):
+        return None  # an uninitialized submodule may resolve to its parent
     skip = {_norm(p) for p in exclude}
-
-    def skipped(rel):
-        full = _norm(os.path.join(root, rel))
-        return full in skip or ".ewk" in rel.replace("\\", "/").split("/")
 
     h = hashlib.sha256()
     dirty = False
-    d = git(repo, "diff", "HEAD", "--binary", "--no-ext-diff", "--ignore-submodules=all")
-    if d is None or d.returncode != 0:
-        return None  # cannot determine state: never bind a PASS to a guess
-    if d.stdout:
-        h.update(d.stdout)
-        dirty = True
-    u = git(repo, "ls-files", "--others", "--exclude-standard", "-z")
-    if u is None or u.returncode != 0:
+
+    def add(kind, *parts):
+        h.update(kind)
+        for part in parts:
+            h.update(len(part).to_bytes(8, "big"))
+            h.update(part)
+
+    diff_flags = ("--binary", "--no-ext-diff", "--no-textconv")
+    index = git(root, "diff", "--cached", "HEAD", *diff_flags, "--ignore-submodules=dirty")
+    worktree = git(root, "diff", *diff_flags, "--ignore-submodules=all")
+    for kind, diff in ((b"I", index), (b"W", worktree)):
+        if diff is None or diff.returncode != 0:
+            return None
+        if diff.stdout:
+            add(kind, diff.stdout)
+            dirty = True
+
+    untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z")
+    if untracked is None or untracked.returncode != 0:
         return None
-    for raw in sorted(x for x in u.stdout.split(b"\0") if x):
-        rel = raw.decode("utf-8", "replace")
-        if skipped(rel):
+    for raw in sorted(x for x in untracked.stdout.split(b"\0") if x):
+        rel = os.fsdecode(raw)
+        path = os.path.join(root, rel)
+        if _norm(path) in skip or ".ewk" in rel.replace("\\", "/").split("/"):
             continue
-        dirty = True
-        h.update(raw)
         try:
-            with open(os.path.join(root, rel), "rb") as f:
-                h.update(f.read())
+            mode = os.lstat(path).st_mode
+            if stat.S_ISLNK(mode):
+                add(b"L", raw, os.fsencode(os.readlink(path)))
+            elif stat.S_ISREG(mode):
+                with open(path, "rb") as f:
+                    add(b"U", raw, f.read())
+            else:
+                return None
         except OSError:
-            return None  # unreadable untracked file: state cannot be fingerprinted
-    st = git(repo, "ls-files", "--stage", "-z")
+            return None
+        dirty = True
+
+    st = git(root, "ls-files", "--stage", "-z")
     if st is None or st.returncode != 0:
         return None
     for ent in st.stdout.split(b"\0"):
-        if not ent.startswith(b"160000"):
+        if not ent.startswith(b"160000 "):
             continue
-        rel = ent.split(b"	", 1)[1].decode("utf-8", "replace")  # NUL-separated: spaces are safe
-        h.update(ent)
-        sub = os.path.join(root, rel)
-        if os.path.isdir(sub):
-            sid = state_id(sub, exclude, _depth + 1) if _depth < 4 else None
-            if sid is None:
-                return None
-            h.update(sid.encode())
-            dirty = dirty or "+" in sid
-    return head + ("+" + h.hexdigest()[:12] if dirty else "")
+        metadata, raw = ent.split(b"\t", 1)
+        _, oid, stage = metadata.split()
+        sub = os.path.join(root, os.fsdecode(raw))
+        if stage != b"0" or _depth >= 4 or not os.path.isdir(sub) or os.path.islink(sub):
+            return None
+        sid = state_id(sub, exclude, _depth + 1)
+        if sid is None:
+            return None
+        child = sid.encode("ascii")
+        add(b"S", ent, child)
+        dirty = dirty or child != oid
+    return head.decode("ascii") + ("+" + h.hexdigest()[:12] if dirty else "")
 
 
 # ------------------------------------------------------------- evidence store
@@ -123,12 +142,20 @@ def load_evidence(path):
     return data
 
 
-def save_evidence(path, data):
+def append_evidence(path, expected, record):
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8", newline="\n") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-        f.write("\n")
-    os.replace(tmp, path)
+    stream = open(tmp, "x", encoding="utf-8", newline="\n")
+    try:
+        with stream:
+            if load_evidence(path) != expected:
+                raise ValueError("evidence changed during the command; use a separate evidence file")
+            data = {**expected, "records": [*expected["records"], record]}
+            json.dump(data, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(tmp, path)
+    except BaseException:
+        os.unlink(tmp)
+        raise
 
 
 def input_hashes(repo, paths, evidence):
@@ -148,6 +175,25 @@ def input_hashes(repo, paths, evidence):
         except (OSError, ValueError) as err:
             raise ValueError(f"cannot fingerprint input {name!r}: {err}") from err
     return result
+
+
+def input_directory(repo, recorded_cwd, paths):
+    """Keep relative inputs tied to the command's directory within this worktree."""
+    if not recorded_cwd or all(os.path.isabs(path) for path in paths):
+        return repo
+    if not isinstance(recorded_cwd, str) or not os.path.isabs(recorded_cwd):
+        raise ValueError("invalid recorded input directory")
+    if _norm(repo) == _norm(recorded_cwd):
+        return repo
+    current = git(repo, "rev-parse", "--show-toplevel")
+    original = git(recorded_cwd, "rev-parse", "--show-toplevel")
+    if not current or not original or current.returncode or original.returncode:
+        raise ValueError("recorded input directory is unavailable")
+    current_root = os.fsdecode(current.stdout.removesuffix(b"\n"))
+    original_root = os.fsdecode(original.stdout.removesuffix(b"\n"))
+    if _norm(current_root) != _norm(original_root):
+        raise ValueError("recorded relative input belongs to a different worktree")
+    return recorded_cwd
 
 
 def kill_tree(proc):
@@ -178,6 +224,9 @@ def cmd_run(a):
         data = load_evidence(ev_path)
     except (OSError, ValueError, json.JSONDecodeError) as e:
         print(f"ewk run: cannot read evidence file: {e}", file=sys.stderr)
+        return 2
+    if any(not isinstance(r, dict) for r in data["records"]):
+        print("ewk run: evidence contains a malformed record", file=sys.stderr)
         return 2
     if any(r.get("id") == a.id for r in data["records"]):
         print(f"ewk run: id '{a.id}' already recorded; use a new id", file=sys.stderr)
@@ -261,8 +310,11 @@ def cmd_run(a):
     }
     if inputs:
         rec["inputs"] = inputs
-    data["records"].append(rec)
-    save_evidence(ev_path, data)
+    try:
+        append_evidence(ev_path, data, rec)
+    except (OSError, ValueError) as err:
+        print(f"ewk run: cannot append evidence: {err}", file=sys.stderr)
+        return 2
     print(f"[{status}] {a.id} exit={code} {rec['duration_s']}s state={after or 'unbound'}")
     return code
 
@@ -284,21 +336,25 @@ def cmd_check(a):
         if not isinstance(r, dict):
             problems.append(f"malformed record: {r!r}")
             continue
-        rid = r.get("id", "<no id>")
+        rid = r.get("id")
+        if not isinstance(rid, str) or not rid:
+            problems.append(f"{rid!r}: record needs a non-empty string id")
+            continue
+        if rid in seen:
+            problems.append(f"{rid}: duplicate record id")
+            continue
         seen[rid] = r
         st = r.get("status")
-        if st not in STATUSES:
+        if not isinstance(st, str) or st not in STATUSES:
             problems.append(f"{rid}: invalid status {st!r}")
             continue
-        if not isinstance(r.get("id"), str) or not r["id"]:
-            problems.append(f"{rid}: record needs a non-empty string id")
         if st in NOTE_REQUIRED and not str(r.get("note", "")).strip():
             problems.append(f"{rid}: status {st} needs a note explaining why")
         if st == "PASS":
             if r.get("exit_code") != 0 or not isinstance(r.get("cmd"), list) or not r.get("cmd"):
                 problems.append(f"{rid}: PASS without cmd and exit_code 0 is not evidence")
             elif r.get("state") is None:
-                if not a.allow_unbound:
+                if not a.allow_unbound or cur is not None or in_git_repo(repo):
                     problems.append(f"{rid}: PASS is not bound to a git state (--allow-unbound outside git)")
             elif cur is None:
                 problems.append(f"{rid}: repo state unavailable, cannot confirm PASS is current")
@@ -313,7 +369,8 @@ def cmd_check(a):
                 continue
             if recorded:
                 try:
-                    current = input_hashes(repo, recorded, ev_path)
+                    base = input_directory(repo, r.get("cwd"), recorded)
+                    current = input_hashes(base, recorded, ev_path)
                     for name in recorded:
                         if recorded[name] != current[name]:
                             problems.append(f"{rid}: STALE input {name!r}; re-run")
@@ -428,6 +485,24 @@ def cmd_guard(a):
         if b"\0" not in blob:
             added += _lines(blob)
 
+    def worktree_blob(rel):
+        full = os.path.join(root, rel)
+        if not os.path.isfile(full):
+            return None
+        with open(full, "rb") as f:
+            return f.read()
+
+    fails = guard_findings(files, added, protected, local_re, worktree_blob)
+    if fails:
+        for what, fix in fails:
+            print(f"FAIL: {what}\n  fix: {fix}")
+        return 1
+    print(f"ewk guard: OK ({len(files)} changed files, base {base or 'worktree-only'})")
+    return 0
+
+
+def guard_findings(files, added, protected, local_re, read_blob):
+    """Apply the same content rules to worktree files or committed Git blobs."""
     fails = []
 
     def bad(what, fix):
@@ -439,14 +514,10 @@ def cmd_guard(a):
             bad(f"change touches protected path '{p}': {hit[0]}",
                 "revert these files or get explicit user authorization")
     for rel in sorted(files):
-        full = os.path.join(root, rel)
-        if not os.path.isfile(full):
+        blob = read_blob(rel)
+        if blob is None or b"\0" in blob:
             continue
         ext = os.path.splitext(rel)[1].lower()
-        with open(full, "rb") as f:
-            blob = f.read()
-        if b"\0" in blob:
-            continue
         try:
             text = blob.decode("utf-8")
         except UnicodeDecodeError:
@@ -472,12 +543,7 @@ def cmd_guard(a):
                 bad("added line contains a local path/identity matching local_path_re",
                     "use a relative path or configuration; keep local paths out of the repository")
                 break
-    if fails:
-        for what, fix in fails:
-            print(f"FAIL: {what}\n  fix: {fix}")
-        return 1
-    print(f"ewk guard: OK ({len(files)} changed files, base {base or 'worktree-only'})")
-    return 0
+    return fails
 
 
 # ---------------------------------------------------------------------- route
@@ -493,6 +559,7 @@ STANDARD_PATH = [
      "dependency manifest (check license/audit)"),
 ]
 DOC_EXT = {".md", ".txt", ".rst"}
+DOC_ASSET_EXT = {".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
 FLAGS = ["irreversible", "concurrency", "data_migration", "security", "public_release", "perf_critical"]
 TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release")
 TASK_METHODS = {
@@ -533,13 +600,18 @@ def cmd_route(a):
             tier = "Standard"
             reasons.append("no change set provided; classify manually")
         else:
-            non_doc = [p for p in norm
-                       if os.path.splitext(p)[1].lower() not in DOC_EXT and not p.startswith("docs/")]
+            non_doc = []
+            for path in norm:
+                ext = os.path.splitext(path)[1].lower()
+                if ext not in DOC_EXT and not (path.startswith("docs/") and ext in DOC_ASSET_EXT):
+                    non_doc.append(path)
             if non_doc:
                 tier = "Standard"
                 reasons.append(f"code or config changed ({len(non_doc)} files); "
                                "a low-risk local fix may run Fast with the reason recorded")
             std = [(p, why) for p in norm for rx, why in STANDARD_PATH if rx.search(p)]
+            if std:
+                tier = "Standard"
             reasons += [f"{why}: {p}" for p, why in std[:2]]
     task_type = getattr(a, "task_type", "") or ""
     if task_type in ("concurrency", "release") and tier == "Fast":

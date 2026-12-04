@@ -86,6 +86,43 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(rules.read_bytes(), original)
         self.assertFalse((self.home / '.agents/skills/pr-authoring').exists())
 
+    def test_installed_runtime_is_an_offline_maintenance_source(self):
+        agents = ('--agents', 'codex', 'claude', 'opencode', 'antigravity')
+        transaction = self.apply()['transaction']
+        runtime = self.state / 'runtime'
+        history = self.state / 'history'
+
+        def installed(*args):
+            result = subprocess.run(
+                [sys.executable, '-I', '-B', str(runtime / 'tools/setup.py'),
+                 '--home', str(self.home), '--state', str(self.state), '--source', str(runtime), *args],
+                capture_output=True, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return json.loads(result.stdout)
+
+        diagrams = runtime / 'docs/diagrams'
+        self.assertEqual({file.name for file in diagrams.iterdir()},
+                         {'engineering-infrastructure.png', 'ei-eval-pilot.png'})
+        self.assertEqual(installed('sync-reference', '--check')['catalog'], 'OK')
+        self.assertEqual(installed('verify')['integrity'], 'OK')
+        self.assertEqual(installed('plan', *agents)['changes'], [])
+        managed = (runtime / 'tools/setup.py', self.state / 'deployment.json',
+                   self.home / '.codex/AGENTS.md')
+        before = [(file.read_bytes(), file.stat().st_mtime_ns) for file in managed]
+        self.assertIsNone(installed('apply', *agents)['transaction'])
+        self.assertEqual(before, [(file.read_bytes(), file.stat().st_mtime_ns) for file in managed])
+        self.assertEqual({file.stem for file in history.glob('*.json')}, {transaction})
+        self.assertEqual(installed('rollback', transaction)['rolled_back'], transaction)
+        self.assertFalse(runtime.exists())
+
+    def test_bundle_packages_the_same_core_bytes_it_validated(self):
+        with patch.object(catalog, 'files', wraps=catalog.files) as captured:
+            _, packaged = global_setup.bundle(SOURCE)
+        self.assertEqual(captured.call_count, len(global_setup.CORE))
+        lock = store.read_json(SOURCE / 'adaptive-skills-kit/skills-lock.json')
+        self.assertEqual({name: store.fingerprint(files) for name, files in packaged.items()}, lock['sha256'])
+
     def rules(self):
         return [pair[1] for pair in global_setup.adapters(self.home).values()]
 

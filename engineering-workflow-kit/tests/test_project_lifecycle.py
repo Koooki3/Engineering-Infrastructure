@@ -259,6 +259,7 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD'), self.base)
 
     def test_contract_preview_and_delivery_gate(self):
+        self.assertEqual(self.cli('gate')['status'], 'NOT_APPLICABLE')
         self.write('pyproject.toml', '# tracked build entry')
         base = self.add('native tool metadata')
         self.prepare('reviewed')
@@ -314,13 +315,27 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertEqual(self.cli('knowledge', 'lesson', '--from-json', str(source))['status'], 'PROPOSED')
         self.cli('knowledge', 'duplicate', '--from-json', str(source), blocked=True)
         evidence = self.root / 'checks.json'
+        artifact = self.root / 'artifact.bin'
+        artifact.write_bytes(b'verified')
         subprocess.run([sys.executable, '-B', str(CLI.with_name('ewk.py')), 'run', '--evidence', str(evidence),
-                        '--id', 'verified', '--', sys.executable, '-c', 'print("green")'],
+                        '--id', 'verified', '--input', str(artifact), '--',
+                        sys.executable, '-c', 'print("green")'],
                        check=True, capture_output=True, cwd=self.repo, timeout=30)
         self.assertEqual(self.cli('knowledge', 'lesson', '--evidence', str(evidence),
                                   '--require', 'verified')['status'], 'VERIFIED')
         proposal = self.cli('promotion-plan', 'lesson', '--summary', 'Verify inputs before reuse.')
         self.assertEqual(proposal['status'], 'REVIEW_REQUIRED')
         self.assertNotIn('evidence', proposal)
+        self.assertEqual(self.cli('gate', '--lesson', 'lesson')['checks']['lesson'], 'PASS')
+        artifact.write_bytes(b'drifted')
+        stale = subprocess.run([sys.executable, '-B', str(CLI), '--repo', str(self.repo),
+                                'gate', '--lesson', 'lesson'], capture_output=True, timeout=100)
+        self.assertEqual(stale.returncode, 1, stale.stderr)
+        self.assertEqual(json.loads(stale.stdout)['checks']['lesson'], 'PENDING')
+        self.cli('promotion-plan', 'lesson', '--summary', 'Verify inputs before reuse.', blocked=True)
+        artifact.write_bytes(b'verified')
+        self.assertEqual(self.cli('gate', '--lesson', 'lesson')['checks']['lesson'], 'PASS')
+        evidence.write_bytes(evidence.read_bytes() + b'\n')
+        self.cli('gate', '--lesson', 'lesson', blocked=True)
         self.assertEqual(self.cli('knowledge', 'lesson', '--archive')['status'], 'ARCHIVED')
         self.assertEqual(self.git('status', '--porcelain'), '')

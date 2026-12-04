@@ -23,6 +23,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run unit tests
         run: python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
+      - name: Test committed-object verifier fixtures
+        run: python -I -B -W error::ResourceWarning -m unittest discover -s tools -p test_verify_candidate.py
       - name: Test global setup and adaptive lifecycle
         run: python -I -B -W error::ResourceWarning -m unittest discover -s adaptive-skills-kit/tests
       - name: Check generated catalog and lock
@@ -32,16 +34,20 @@ jobs:
         run: |
           tracks="$(git ls-files -- 'engineering-workflow-kit/deploy/plan-windows.json' 'engineering-workflow-kit/deploy/plan-wsl.json' 'engineering-workflow-kit/reports/deployments/*')"
           test -z "$tracks"
-      - name: Check repository guardrails
+      - name: Check repository guardrails against the event baseline
         shell: bash
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PUSH_BEFORE: ${{ github.event.before }}
+          CANDIDATE_SHA: ${{ github.sha }}
         run: |
-          BASE="${PR_BASE:-${PUSH_BEFORE:-HEAD~1}}"
-          if [ "$BASE" = "0000000000000000000000000000000000000000" ] || ! git rev-parse --verify -q "${BASE}^{commit}" >/dev/null; then
-            BASE="HEAD~1"
-          fi
+          BASE="${PR_BASE:-${PUSH_BEFORE:-}}"
+          [[ "$BASE" =~ ^[0-9a-f]{40}$ ]] && [[ "$BASE" != 0000000000000000000000000000000000000000 ]] || {
+            echo "Event baseline is missing or invalid" >&2
+            exit 1
+          }
+          test "$(git rev-parse --verify HEAD)" = "$CANDIDATE_SHA"
+          git merge-base --is-ancestor "$BASE" "$CANDIDATE_SHA"
           python -B engineering-workflow-kit/engineering-workflow/scripts/ewk.py guard --base "$BASE"
       - name: Verify evaluation receipts and lifecycle fixtures
         run: |

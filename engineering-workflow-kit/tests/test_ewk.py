@@ -185,6 +185,53 @@ class TestRunCheck(Repo):
         self.run_ok("t1")
         self.assertEqual(self.run_ok("t1").returncode, 2)
 
+    def test_stale_writer_does_not_replace_another_receipt(self):
+        ready = os.path.join(self.tmp.name, "ready")
+        release = os.path.join(self.tmp.name, "release")
+        worker = ("from pathlib import Path; import sys,time\n"
+                  "ready,release=map(Path,sys.argv[1:]);ready.touch()\n"
+                  "while not release.exists():time.sleep(.02)\n")
+        argv = [PY, EWK, "run", "--repo", self.repo, "--evidence", self.ev, "--id", "slow",
+                "--timeout", "20", "--", PY, "-c", worker, ready, release]
+        with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as pending:
+            try:
+                deadline = time.monotonic() + 12
+                while not os.path.exists(ready) and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(os.path.exists(ready))
+                self.assertEqual(self.run_ok("first").returncode, 0)
+            finally:
+                with open(release, "w"):
+                    pass
+                _, error = pending.communicate(timeout=25)
+        self.assertEqual(pending.returncode, 2, error)
+        self.assertIn(b"evidence changed", error)
+        self.assertEqual([record["id"] for record in jload(self.ev)["records"]], ["first"])
+        self.assertFalse(os.path.exists(self.ev + ".tmp"))
+
+    def test_check_rejects_duplicate_and_malformed_ids(self):
+        self.assertEqual(self.run_ok("test").returncode, 0)
+        data = jload(self.ev)
+        record = data["records"][0]
+        args = ("check", "--repo", self.repo, "--evidence", self.ev, "--require", "test")
+        for invalid in (record.copy(), {**record, "id": []}):
+            with self.subTest(invalid=invalid):
+                data["records"] = [record, invalid]
+                with open(self.ev, "w", encoding="utf-8") as f:
+                    json.dump(data, f)
+                result = ewk(*args)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn("ewk check: FAIL", result.stdout)
+
+    def test_allow_unbound_does_not_accept_unbound_evidence_in_git(self):
+        self.assertEqual(self.run_ok("test").returncode, 0)
+        data = jload(self.ev)
+        data["records"][0]["state"] = None
+        with open(self.ev, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        result = ewk("check", "--repo", self.repo, "--evidence", self.ev, "--allow-unbound")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
     def test_non_git_dir_is_unbound_and_strict_rejects(self):
         d = os.path.join(self.tmp.name, "plain")
         os.mkdir(d)
@@ -196,6 +243,60 @@ class TestRunCheck(Repo):
 
 
 class TestReviewRegressions(Repo):
+    def test_nested_repo_argument_binds_untracked_files_from_root(self):
+        self.write("folder space/测试.txt", "first")
+        nested = os.path.join(self.repo, "folder space")
+        run = ewk("run", "--repo", nested, "--evidence", self.ev, "--id", "nested",
+                  "--", PY, "-c", "pass")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        check = ("check", "--evidence", self.ev, "--require", "nested")
+        self.assertEqual(ewk(*check, "--repo", self.repo).returncode, 0)
+        self.write("outside.txt", "new")
+        self.assertEqual(ewk(*check, "--repo", nested).returncode, 1)
+
+    def test_nested_relative_input_rechecks_from_root(self):
+        self.write(".gitignore", "*.bin\n")
+        self.write("folder space/probe.txt", "tracked")
+        artifact = self.write("folder space/输入.bin", b"first", mode="wb")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "track probe inputs")
+        nested = os.path.dirname(artifact)
+        run = ewk("run", "--repo", nested, "--evidence", self.ev, "--id", "nested",
+                  "--input", "输入.bin", "--", PY, "-c", "pass")
+        self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+        check = ("check", "--evidence", self.ev, "--require", "nested", "--repo")
+        self.assertEqual(ewk(*check, self.repo).returncode, 0)
+        elsewhere = os.path.join(self.tmp.name, "another worktree")
+        git(self.repo, "worktree", "add", "--detach", elsewhere)
+        self.assertEqual(ewk(*check, elsewhere).returncode, 1)
+        self.write("folder space/输入.bin", b"changed", mode="wb")
+        self.assertEqual(ewk(*check, self.repo).returncode, 1)
+
+    def test_index_change_canceled_in_worktree_invalidates_evidence(self):
+        self.assertEqual(self.run_ok("index").returncode, 0)
+        self.write("a.txt", "staged\n")
+        git(self.repo, "add", "a.txt")
+        self.write("a.txt", "one\n")
+        self.assertEqual(git(self.repo, "diff", "HEAD"), "")
+        self.assertEqual(ewk("check", "--repo", self.repo, "--evidence", self.ev).returncode, 1)
+
+    def test_clean_submodule_head_drift_and_deinit_invalidate_evidence(self):
+        source = os.path.join(self.tmp.name, "source module")
+        os.mkdir(source)
+        git(source, "init", "-q", "-b", "main")
+        git(source, "commit", "-qm", "initial", "--allow-empty")
+        git(self.repo, "-c", "protocol.file.allow=always", "submodule", "add", source, "module space")
+        git(self.repo, "commit", "-qm", "pin module")
+        self.assertEqual(self.run_ok("module").returncode, 0)
+        check = ("check", "--repo", self.repo, "--evidence", self.ev, "--require", "module")
+        self.assertEqual(ewk(*check).returncode, 0)
+        module = os.path.join(self.repo, "module space")
+        git(module, "commit", "-qm", "different clean head", "--allow-empty")
+        self.assertEqual(git(module, "status", "--porcelain"), "")
+        self.assertEqual(ewk(*check).returncode, 1)
+        git(self.repo, "submodule", "deinit", "--force", "--", "module space")
+        self.assertEqual(ewk(*check).returncode, 1)
+
     def test_ignored_artifact_is_bound_by_content(self):
         self.write(".gitignore", "dist/\n")
         self.write("dist/package.bin", b"first", mode="wb")
@@ -421,6 +522,10 @@ class TestRoute(unittest.TestCase):
         out = self.route(["package-lock.json"])
         self.assertEqual(out["tier"], "Standard")
         self.assertTrue(any("dependency" in r for r in out["reasons"]))
+
+    def test_documentation_paths_do_not_hide_scripts_or_dependencies(self):
+        for path in ("docs/promotion/render_hero.py", "docs/package-lock.json", "requirements-dev.txt"):
+            self.assertEqual(self.route([path])["tier"], "Standard", path)
 
     def test_route_without_task_type_preserves_legacy_schema(self):
         out = self.route(["src/app.py"])

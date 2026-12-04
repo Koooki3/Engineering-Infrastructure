@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from catalog import ID, catalog, core_lock, reference
+from catalog import ID, catalog, core_snapshot, reference
 from store import check_path, describe, encode, files, fingerprint, link, read_json, signature
 
 
@@ -144,14 +144,14 @@ def extract_block(text, start=START, end=END):
 def bundle(source):
     registry_dir = source / 'adaptive-skills-kit'
     entries = catalog(registry_dir)
-    lock = core_lock(source, registry_dir)
+    lock, payloads = core_snapshot(source, entries)
     if set(lock['sha256']) != CORE:
         raise ValueError('Unexpected protected CORE set')
     reference_bytes = reference(entries, lock)
     if (read_json(registry_dir / 'skills-lock.json') != lock or
             (registry_dir / 'skills reference.md').read_bytes().replace(b'\r\n', b'\n') != reference_bytes):
         raise ValueError('Catalog lock or reference drift. Run sync-reference and review the diff.')
-    skills = {name: files(source / entries[name]['source_path'], portable=True) for name in sorted(CORE)}
+    skills = {name: payloads[name] for name in sorted(CORE)}
     shared = {}
     for name, payload in skills.items():
         shared.update({f"{entries[name]['source_path']}/{path}": data for path, data in payload.items()})
@@ -165,10 +165,11 @@ def bundle(source):
                 'engineering-workflow-kit/reports/recovery.md',
                 'engineering-workflow-kit/reports/validation-and-deployment.md',
                 'pr-authoring-kit/README.md', 'adaptive-skills-kit/skills-registry.json',
-                'adaptive-skills-kit/skills-lock.json', 'adaptive-skills-kit/skills reference.md']:
+                'adaptive-skills-kit/skills-lock.json', 'adaptive-skills-kit/skills reference.md',
+                'docs/diagrams/engineering-infrastructure.png', 'docs/diagrams/ei-eval-pilot.png']:
         check_path(source / rel)
         shared[rel] = (source / rel).read_bytes().replace(b'\r\n', b'\n')
-    for rel in ('docs/diagrams', 'engineering-workflow-kit/tests', 'adaptive-skills-kit/tests'):
+    for rel in ('engineering-workflow-kit/tests', 'adaptive-skills-kit/tests'):
         for path, data in files(source / rel, portable=True).items():
             shared[f'{rel}/{path}'] = data
     return shared, skills

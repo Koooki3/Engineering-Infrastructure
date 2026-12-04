@@ -48,9 +48,9 @@ Define / Design 阶段遇到实际能力缺口时，调用 `adaptive-skills` 解
 ## 5. 工具（stdlib Python ≥3.9，Windows/WSL 同一份）
 
 - `ewk.py run --evidence E.json --id ID [--timeout S] -- <cmd…>`：运行并写入记录（退出码、耗时、状态指纹）。超时杀整个进程树，退出码 124。
-- `ewk.py check --evidence E.json [--require ID,ID] [--allow-unbound]`：状态变化即报 STALE；伪造/缺字段/未绑定 git 状态的 PASS 报错（非 git 目录才加 `--allow-unbound`）；证据文件缺失或损坏退出 2。命令若改动了工作树，`run` 会把 PASS 降为 FAIL，要求重跑。
+- `ewk.py check --evidence E.json [--require ID,ID] [--allow-unbound]`：复查状态和输入。缺字段或 Git 内未绑定的 PASS 报错，证据缺失或损坏退出 2。命令改动工作树须重跑。
 - `ewk.py guard [--base REF | --worktree-only]`：受保护路径、U+FFFD 乱码、含中文 .ps1 缺 BOM、新增行中的密钥/本地路径；项目配置放仓库根 `.ewk.json`。取证失败退出 2，绝不当作通过。
-- 证据文件放仓库外或 `.ewk/` 目录（自动排除出状态指纹）。状态指纹覆盖已跟踪改动、未跟踪文件与子模块，不覆盖 `.gitignore` 忽略的文件：依赖忽略文件（本地配置、.env）的结论要另行说明。
+- 每项任务在仓库外或 `.ewk/` 使用独立证据文件。状态覆盖 Git 改动、未跟踪文件和子模块。用 `run --input FILE` 绑定实际依赖的忽略文件或外部产物。
 
 ## 6. 按需读取
 

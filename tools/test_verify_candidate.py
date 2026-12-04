@@ -1,0 +1,98 @@
+"""Committed-object verifier controls, using only isolated local Git fixtures."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+CONTROLLER = Path(__file__).resolve().with_name("verify_candidate.py")
+CHECKER = "engineering-workflow-kit/engineering-workflow/scripts/ewk.py"
+
+
+class TrustedCandidate(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory(prefix="ei trusted fixture ")
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        self.bare = self.root / "objects.git"
+        self.git("init", "-q", "-b", "main")
+        self.git("init", "-q", "--bare", str(self.bare))
+        self.write(".ewk.json", '{"protected_paths":["frozen/"]}\n')
+        self.write("frozen/result.json", '{"original":true}\n')
+        self.write(CHECKER, "# Original guard fixture\n")
+        self.base = self.commit("trusted base")
+
+    def git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.source), "-c", "user.name=Fixture",
+             "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", *args],
+            check=True, capture_output=True, timeout=30,
+        ).stdout.decode().strip()
+
+    def write(self, path, content):
+        path = self.source / path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content, encoding="utf-8")
+
+    def commit(self, message):
+        self.git("add", "-A")
+        self.git("commit", "-qm", message, "--allow-empty")
+        self.git("push", "-q", str(self.bare), "HEAD:refs/heads/fixture")
+        return self.git("rev-parse", "HEAD")
+
+    def verify(self, candidate, status, base=None, review=None, repo=None):
+        command = [sys.executable, "-I", "-B", str(CONTROLLER), "--repo", str(repo or self.bare),
+                   "--base", self.base if base is None else base, "--candidate", candidate]
+        if review:
+            command.extend(["--review", str(review)])
+        result = subprocess.run(command, capture_output=True, check=False, timeout=45)
+        self.assertEqual(result.returncode, {"PASS": 0, "FAIL": 1}.get(status, 2),
+                         result.stdout + result.stderr)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["status"], status)
+        return report
+
+    def test_committed_changes_use_baseline_policy_and_exact_objects(self):
+        self.write("notes.md", "ordinary update\n")
+        clean = self.commit("ordinary change")
+        self.verify(clean, "PASS")
+        self.write(".ewk.json", '{"protected_paths":[]}\n')
+        self.write(CHECKER, "# Candidate proposes replacing the guard\n")
+        self.write("receipt.json", '{"status":"PASS","scope":"committed guardrails"}\n')
+        (self.source / "frozen/result.json").unlink()
+        guarded = self.commit("candidate touches a frozen asset")
+        report = self.verify(guarded, "FAIL")
+        self.assertIn("frozen/", report["findings"][0][0])
+        self.assertIn(CHECKER, report["controls"])
+        self.verify(clean, "PASS")  # later branch movement cannot move the pinned candidate
+
+    def test_control_review_is_bound_to_candidate_policy_and_content(self):
+        self.write(".ewk.json", '{"protected_paths":["frozen/","new-scope/"]}\n')
+        candidate = self.commit("extend protection")
+        report = self.verify(candidate, "REVIEW_REQUIRED")
+        self.assertEqual(set(report["controls"]), {".ewk.json"})
+        manifest = {key: report[key] for key in ("base", "candidate", "policy_sha256",
+                                               "controller_sha256", "guard_sha256", "controls")}
+        review = self.root / "maintainer-review.json"
+        review.write_text(json.dumps(manifest), encoding="utf-8")
+        self.verify(candidate, "PASS", review=review)
+        review.write_text(json.dumps({**manifest, "policy_sha256": "0" * 64}), encoding="utf-8")
+        self.verify(candidate, "REVIEW_REQUIRED", review=review)
+        review.write_text(json.dumps(manifest), encoding="utf-8")
+        self.write(CHECKER, "# Changed guard needs its own review\n")
+        self.verify(self.commit("change guard"), "REVIEW_REQUIRED", review=review)
+
+    def test_unavailable_and_unrelated_bases_are_blocked(self):
+        candidate = self.commit("candidate")
+        for base in ("", "HEAD", "0" * 40, "a" * 40):
+            with self.subTest(base=base):
+                self.verify(candidate, "BLOCKED", base=base)
+        self.verify(candidate, "BLOCKED", repo=self.source)
+        self.git("switch", "--orphan", "unrelated")
+        self.git("commit", "-qm", "unrelated", "--allow-empty")
+        self.git("push", "-q", str(self.bare), "HEAD:refs/heads/unrelated")
+        self.verify(candidate, "BLOCKED", base=self.git("rev-parse", "HEAD"))

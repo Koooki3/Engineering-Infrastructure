@@ -645,6 +645,28 @@ def checkpoint(cwd, state, name, source):
     return data
 
 
+def check_knowledge_evidence(cwd, evidence, require, expected=None):
+    fingerprint = digest(evidence)
+    if expected is not None and fingerprint != expected:
+        raise ValueError('Knowledge evidence no longer matches the verified receipt')
+    command(cwd, [sys.executable, '-B', str(Path(__file__).with_name('ewk.py')), 'check',
+                  '--evidence', str(evidence), '--require', require])
+    if digest(evidence) != fingerprint:
+        raise ValueError('Knowledge evidence changed during verification')
+    return fingerprint
+
+
+def current_knowledge(cwd, lesson):
+    if not lesson or lesson.get('status') != 'VERIFIED' or not lesson.get('receipt'):
+        return False
+    receipt = lesson['receipt']
+    try:
+        check_knowledge_evidence(cwd, Path(receipt['path']), lesson['checks'], receipt['sha256'])
+        return True
+    except (KeyError, OSError, ValueError, TypeError):
+        return False
+
+
 def knowledge(cwd, state, key, source, archive, evidence, require):
     path = state / 'knowledge' / (key + '.json')
     old = mapping(path)
@@ -654,9 +676,10 @@ def knowledge(cwd, state, key, source, archive, evidence, require):
         if evidence is not None:
             if archive or not require or old['status'] == 'ARCHIVED':
                 raise ValueError('Verification requires a current item and named evidence checks')
-            command(cwd, [sys.executable, '-B', str(Path(__file__).with_name('ewk.py')), 'check',
-                          '--evidence', str(evidence.absolute()), '--require', require])
-            old.update(status='VERIFIED', verified_state=state_id(str(cwd)), checks=require)
+            evidence = evidence.absolute()
+            fingerprint = check_knowledge_evidence(cwd, evidence, require)
+            old.update(status='VERIFIED', verified_state=state_id(str(cwd)), checks=require,
+                       receipt={'path': str(evidence), 'sha256': fingerprint})
             save(path, old)
         if archive and old['status'] != 'ARCHIVED':
             old['status'] = 'ARCHIVED'
@@ -717,8 +740,7 @@ def delivery_gate(cwd, state, args, task):
         if not KEY.fullmatch(args.lesson):
             raise ValueError('Invalid knowledge ID')
         lesson = mapping(state / 'knowledge' / (args.lesson + '.json'))
-        checks['lesson'] = ('PASS' if lesson and lesson['status'] == 'VERIFIED'
-                            and lesson.get('verified_state') == state_id(str(cwd)) else 'PENDING')
+        checks['lesson'] = 'PASS' if current_knowledge(cwd, lesson) else 'PENDING'
     return {'status': 'BLOCKED' if {'BLOCKED', 'PENDING'}.intersection(checks.values()) else
             'PASS' if 'PASS' in checks.values() else 'NOT_APPLICABLE', 'checks': checks}
 
@@ -747,8 +769,7 @@ def runtime_status(cwd, state, tree=None):
 
 def promotion_plan(cwd, state, name, summary):
     lesson = mapping(state / 'knowledge' / (name + '.json'))
-    if (not lesson or lesson['status'] != 'VERIFIED' or
-            lesson.get('verified_state') != state_id(str(cwd))):
+    if not current_knowledge(cwd, lesson):
         raise ValueError('Knowledge must have current verification before promotion review')
     if not summary.strip() or len(summary) > 400 or '\n' in summary:
         raise ValueError('Provide one concise, sanitized rule for review')
