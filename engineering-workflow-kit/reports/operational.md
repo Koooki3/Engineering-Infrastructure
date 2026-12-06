@@ -1,5 +1,22 @@
 # Operational verification
 
+## Current production baseline
+
+Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`. Report-only commits can advance `main` without changing the runtime fingerprint.
+
+| Host | Existing adapters updated | Integrity | Repeat plan | Production rollback preflight |
+| --- | --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | OK | Zero changes | 10 of 10 targets |
+| WSL | Antigravity, Claude Code, Codex | OK | Zero changes | 8 of 8 targets |
+
+Codex discovered all three enabled user-level CORE Skills in a blank workspace and in the EI checkout on both hosts. The installed lifecycle CLI ran `inspect --event start` on the deployed source SHA. The other adapters passed installation integrity checks. Actual deployment rollback and interrupted project recovery ran in disposable installations. Production rollback used a read-only preflight. Live model evaluation remains deferred.
+
+The native local suites passed 137 tests with three platform skips on Windows and 139 tests with one skip on WSL. Independent static review found no release blocker. The committed-object verifier issued zero guardrail findings and recorded `REVIEW_REQUIRED` for changed controls under OBSERVE. All four GitHub Actions matrix jobs for the production SHA passed. [Main CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47617229674)
+
+The distribution holds 52 files and 727,189 logical bytes. This is 26,733 bytes above the preceding production distribution. The new regressions cover interrupted evidence writes, worktree archival and deployment publication. The measured reductions in Git subprocess calls and local Git object storage apply to the workloads and snapshots listed in the [governance ledger](../../docs/governance/requirements-eval-ledger.md).
+
+## Earlier operational acceptance
+
 The initial acceptance covered `34ac407`, following `8bb4486`. Windows and WSL each passed 71 Engineering Workflow tests, 13 Adaptive Skills tests, and the generated catalog consistency check.
 
 ## Correctness boundaries
@@ -115,7 +132,7 @@ The results support a smaller distribution and fewer repeated CORE reads.
 
 ## V3 production closeout
 
-The production source baseline is [`e50d68b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/e50d68b997dc70e6b9c4b434bd643e1d553adf79). Its shared runtime fingerprint is `da14da2808568d6c70b9ac77dc9da13430ba1b14d9cff6331a0ef58dc0805c4b`. Later report and ledger edits can move the source HEAD without changing these installed bytes. The previous deployed source was `b87c01f` and its rollback snapshots remain available. The historical evaluation still pins `5d17a76`.
+The production source baseline at V3 closeout was [`e50d68b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/e50d68b997dc70e6b9c4b434bd643e1d553adf79). Its shared runtime fingerprint was `da14da2808568d6c70b9ac77dc9da13430ba1b14d9cff6331a0ef58dc0805c4b`. The preceding deployed source was `b87c01f`. The historical evaluation still pins `5d17a76`.
 
 | Host | Existing adapters | Installed checks | Repeat deployment | Rollback preflight |
 | --- | --- | --- | --- | --- |
