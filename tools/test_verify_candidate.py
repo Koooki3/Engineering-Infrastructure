@@ -135,3 +135,17 @@ class TrustedCandidate(unittest.TestCase):
         for output in (oid + b" missing\n", oid + b" blob 4\nabc", oid + b" blob 1\na\nextra"):
             with self.subTest(output=output), self.assertRaises(ValueError):
                 read_blobs(lambda *args, **kwargs: output, [oid])
+
+    def test_instruction_budget_and_ps1_hygiene_from_trusted_policy(self):
+        self.write(".ewk.json", '{"protected_paths":["frozen/"],"max_instruction_bytes":64}\n')
+        self.write("AGENTS.md", "lean rules\n")
+        budget_base = self.commit("enable instruction budget")
+        self.write("AGENTS.md", "x" * 100 + "\n")
+        bloated = self.commit("bloat root instructions")
+        report = self.verify(bloated, "FAIL", base=budget_base)
+        self.assertTrue(any("max_instruction_bytes=64" in item[0] for item in report["findings"]))
+        self.write("AGENTS.md", "lean rules\n")
+        self.write("check.ps1", "$ErrorActionPreference = 'Stop'\n& $tool arg\nexit $LASTEXITCODE\n")
+        bad_ps1 = self.commit("add unsafe ps1")
+        report_ps1 = self.verify(bad_ps1, "FAIL", base=budget_base)
+        self.assertTrue(any("ErrorActionPreference='Stop'" in item[0] for item in report_ps1["findings"]))

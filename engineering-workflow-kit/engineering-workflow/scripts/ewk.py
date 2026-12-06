@@ -4,7 +4,7 @@
 Stdlib only, Python >= 3.9, Windows + POSIX. Subcommands:
   run    run one command with a timeout and append a bound evidence record
   check  re-validate an evidence file against the current repository state
-  guard  mechanical diff checks (protected paths, mojibake, BOM, local paths, secrets)
+  guard  mechanical diff checks (protected paths, mojibake, BOM, PS 5.1 hygiene, local paths, secrets, instruction budget)
   route  advisory Fast/Standard/Critical tier from a change set
 
 Evidence binding and consistency checking, not cryptographic attestation: records are plain JSON
@@ -458,10 +458,40 @@ SECRET_RES = [
 TEXT_EXTS = {".md", ".txt", ".py", ".ps1", ".sh", ".cs", ".xaml", ".json", ".toml",
              ".yml", ".yaml", ".js", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go"}
 DEFAULT_BASES = ["upstream/dev", "origin/dev", "upstream/main", "origin/main", "main", "master"]
+DEFAULT_INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+PS1_NATIVE_CALL_RE = re.compile(r"&\s+\$[A-Za-z_]")
+PS1_STOP_PREF_RE = re.compile(r"\$ErrorActionPreference\s*=\s*['\"]Stop['\"]", re.IGNORECASE)
+PS1_CONT_PREF_RE = re.compile(
+    r"\$ErrorActionPreference\s*=\s*['\"](?:Continue|SilentlyContinue)['\"]",
+    re.IGNORECASE,
+)
+PS1_FAILOPEN_NULL_EXIT_RE = re.compile(
+    r"(?:\$null\s*-eq\s*\$(?:global:)?LASTEXITCODE|\$(?:global:)?LASTEXITCODE\s*-eq\s*\$null)"
+    r"[^\r\n{}]*\{(?:[^{}]{0,160}(?:=\s*0\b|(?:exit|return)\s+0\b)|\s*0\s*\})",
+    re.IGNORECASE,
+)
 
 
 def _lines(b):
     return b.decode("utf-8", "replace").splitlines()
+
+
+def _ps1_code(text):
+    no_blocks = re.sub(r"<#.*?#>", "", text, flags=re.DOTALL)
+    return "\n".join(line for line in no_blocks.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _valid_rel_paths(paths):
+    if not isinstance(paths, list):
+        return False
+    for path in paths:
+        if (not isinstance(path, str) or not path.strip()
+                or os.path.isabs(path) or re.match(r"^[A-Za-z]:", path)):
+            return False
+        parts = path.replace("\\", "/").split("/")
+        if any(part in ("", ".", "..") for part in parts):
+            return False
+    return True
 
 
 def cmd_guard(a):
@@ -480,9 +510,24 @@ def cmd_guard(a):
         except (OSError, json.JSONDecodeError) as e:
             print(f"ewk guard: bad .ewk.json: {e}")
             return 2
+    if not isinstance(conf, dict):
+        print("ewk guard: bad .ewk.json: expected a JSON object")
+        return 2
     protected = conf.get("protected_paths", [])
     local_re = conf.get("local_path_re", "")
     bases = conf.get("bases", []) + DEFAULT_BASES
+    max_instruction_bytes = a.max_instruction_bytes
+    if max_instruction_bytes is None and "max_instruction_bytes" in conf:
+        max_instruction_bytes = conf["max_instruction_bytes"]
+    if max_instruction_bytes is not None:
+        if type(max_instruction_bytes) is not int or max_instruction_bytes <= 0:
+            print("ewk guard: max_instruction_bytes must be a positive integer")
+            return 2
+    instruction_files = conf.get("instruction_files", list(DEFAULT_INSTRUCTION_FILES))
+    if not _valid_rel_paths(instruction_files):
+        print("ewk guard: instruction_files must be a list of clean relative paths")
+        return 2
+    instruction_files = [path.replace("\\", "/") for path in instruction_files]
 
     def ok_ref(ref):
         r = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
@@ -547,7 +592,15 @@ def cmd_guard(a):
         with open(full, "rb") as f:
             return f.read()
 
-    fails = guard_findings(files, added, protected, local_re, worktree_blob)
+    fails = guard_findings(
+        files,
+        added,
+        protected,
+        local_re,
+        worktree_blob,
+        max_instruction_bytes=max_instruction_bytes,
+        instruction_files=instruction_files,
+    )
     if fails:
         for what, fix in fails:
             print(f"FAIL: {what}\n  fix: {fix}")
@@ -556,7 +609,8 @@ def cmd_guard(a):
     return 0
 
 
-def guard_findings(files, added, protected, local_re, read_blob):
+def guard_findings(files, added, protected, local_re, read_blob,
+                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES):
     """Apply the same content rules to worktree files or committed Git blobs."""
     fails = []
 
@@ -582,9 +636,23 @@ def guard_findings(files, added, protected, local_re, read_blob):
         if "\ufffd" in text:
             bad(f"{rel} contains U+FFFD replacement characters (mojibake)",
                 "restore the damaged lines from the previous revision and re-edit with an encoding-safe tool")
-        if ext == ".ps1" and any(ord(c) > 127 for c in text) and not blob.startswith(b"\xef\xbb\xbf"):
-            bad(f"{rel} has non-ASCII text but no UTF-8 BOM (Windows PowerShell 5.1 misreads it)",
-                "save as UTF-8 with BOM, or make it ASCII-only")
+        if ext == ".ps1":
+            if any(ord(c) > 127 for c in text) and not blob.startswith(b"\xef\xbb\xbf"):
+                bad(f"{rel} has non-ASCII text but no UTF-8 BOM (Windows PowerShell 5.1 misreads it)",
+                    "save as UTF-8 with BOM, or make it ASCII-only")
+            if b"\r\n" in blob and b"\n" in blob.replace(b"\r\n", b""):
+                bad(f"{rel} mixes CRLF and LF line endings",
+                    "normalize line endings consistently across the .ps1 file (CRLF or LF)")
+            ps1_code = _ps1_code(text)
+            if "lastexitcode" in ps1_code.lower():
+                if (PS1_NATIVE_CALL_RE.search(ps1_code)
+                        and PS1_STOP_PREF_RE.search(ps1_code)
+                        and not PS1_CONT_PREF_RE.search(ps1_code)):
+                    bad(f"{rel} sets $ErrorActionPreference='Stop' around native command '& $...' without scoping 'Continue' (breaks PS 5.1 stderr/exit-code handling)",
+                        "temporarily set $ErrorActionPreference = 'Continue' around native commands and restore it in a finally block")
+                if PS1_FAILOPEN_NULL_EXIT_RE.search(ps1_code):
+                    bad(f"{rel} maps $null $LASTEXITCODE to 0 (fail-open exit code)",
+                        "fail closed with a non-zero exit code when $LASTEXITCODE is $null")
     for line in added:
         for name, rx in SECRET_RES:
             if rx.search(line):
@@ -598,6 +666,12 @@ def guard_findings(files, added, protected, local_re, read_blob):
                 bad("added line contains a local path/identity matching local_path_re",
                     "use a relative path or configuration; keep local paths out of the repository")
                 break
+    if max_instruction_bytes is not None:
+        for rel in instruction_files:
+            blob = read_blob(rel)
+            if blob is not None and len(blob) > max_instruction_bytes:
+                bad(f"{rel} is {len(blob)} bytes (exceeds max_instruction_bytes={max_instruction_bytes})",
+                    "keep root instructions lean; move enforceable checks into scripts/tests and details into on-demand references")
     return fails
 
 
@@ -708,6 +782,8 @@ def main(argv=None):
     g.add_argument("--repo", default=".")
     g.add_argument("--base", default="")
     g.add_argument("--worktree-only", action="store_true")
+    g.add_argument("--max-instruction-bytes", type=int, default=None,
+                   help="optional max byte budget for root instruction files (overrides .ewk.json)")
     t = sp.add_parser("route", help="advisory risk tier")
     t.add_argument("--files-from", default="", help="file with one changed path per line, or - for stdin")
     t.add_argument("--task-type", choices=TASK_TYPES, default="",

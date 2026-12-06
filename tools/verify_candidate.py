@@ -94,10 +94,21 @@ def verify(args):
         raise ValueError("Trusted policy must be a JSON object")
     protected = policy.get("protected_paths", [])
     local_re = policy.get("local_path_re", "")
+    max_instruction_bytes = policy.get("max_instruction_bytes")
+    instruction_files = policy.get("instruction_files", ["AGENTS.md", "CLAUDE.md"])
     if not isinstance(protected, list) or not all(isinstance(path, str) and path for path in protected):
         raise ValueError("Invalid protected paths in the trusted policy")
     if not isinstance(local_re, str):
         raise ValueError("Invalid local path pattern in the trusted policy")
+    if max_instruction_bytes is not None and (type(max_instruction_bytes) is not int or max_instruction_bytes <= 0):
+        raise ValueError("Invalid max_instruction_bytes in the trusted policy")
+    if (not isinstance(instruction_files, list)
+            or not all(isinstance(path, str) and path.strip() and not os.path.isabs(path)
+                       and not re.match(r"^[A-Za-z]:", path)
+                       and not any(part in ("", ".", "..") for part in path.replace("\\", "/").split("/"))
+                       for path in instruction_files)):
+        raise ValueError("Invalid instruction_files in the trusted policy")
+    instruction_files = [path.replace("\\", "/") for path in instruction_files]
     diff_flags = ("--no-renames", "--no-ext-diff", "--no-textconv", "--no-color",
                   "--ignore-submodules=none")
     files = {os.fsdecode(path) for path in git("diff", *diff_flags, "--name-only", "-z",
@@ -113,15 +124,16 @@ def verify(args):
         elif in_hunk and line.startswith("+"):
             added.append(line[1:])
 
+    needed_blobs = set(files) | (set(instruction_files) if max_instruction_bytes is not None else set())
     blob_ids = {}
-    if files:
+    if needed_blobs:
         for entry in git("ls-tree", "-rz", args.candidate).split(b"\0"):
             if not entry:
                 continue
             metadata, name = entry.split(b"\t", 1)
             _, kind, oid = metadata.split()
             path = os.fsdecode(name)
-            if kind == b"blob" and path in files:
+            if kind == b"blob" and path in needed_blobs:
                 blob_ids[path] = oid
     by_id = read_blobs(git, blob_ids.values())
     blobs = {path: by_id[oid] for path, oid in blob_ids.items()}
@@ -130,7 +142,15 @@ def verify(args):
         view = blobs.get(path)
         return None if view is None else view.tobytes()
 
-    findings = guard_findings(files, added, protected, local_re, read_blob)
+    findings = guard_findings(
+        files,
+        added,
+        protected,
+        local_re,
+        read_blob,
+        max_instruction_bytes=max_instruction_bytes,
+        instruction_files=instruction_files,
+    )
     controls = {
         path: sha256(blobs[path]) if path in blobs else None
         for path in sorted(files)

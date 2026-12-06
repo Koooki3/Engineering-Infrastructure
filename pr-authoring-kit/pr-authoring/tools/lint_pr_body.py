@@ -22,7 +22,7 @@ PLACEHOLDERS = [
     re.compile(r"(?i)\b(Closes|Fixes|Resolves|Related to)\s+#(123|0|1234|XXX)\b"),
 ]
 LOCAL_PATH_RE = re.compile(
-    r"([A-Za-z]:\\|file://|(?<![\w/.-])/(tmp|home|mnt|Users|var)/|\blocalhost\b|127\.0\.0\.1|\[::1\])"
+    r"((?<![\w])[A-Za-z]:[\\/]|file://|(?<![\w/.-])/(tmp|home|mnt|Users|var)/|\blocalhost\b|127\.0\.0\.1|\[::1\])"
 )
 IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]*)")
 FOOTER_RE = re.compile(r"(?i)generated with|co-authored-by|assisted-by|disclosure")
@@ -71,6 +71,8 @@ def main():
             err("title: must be English only")
         if EMOJI_RE.search(t):
             err("title: no emoji")
+        if "\ufffd" in t:
+            err("title: contains U+FFFD replacement character (mojibake)")
         if len(t) > 100:
             err(f"title: {len(t)} chars, keep under 100")
         elif len(t) > 72:
@@ -78,6 +80,9 @@ def main():
 
     text = open(args.body, encoding="utf-8").read()
     lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if "\ufffd" in line:
+            err(f"line {i + 1}: contains U+FFFD replacement character (mojibake)")
     prose, open_fence, fences = strip_fences(lines)
     if open_fence:
         err(f"line {open_fence[2] + 1}: unclosed code fence")

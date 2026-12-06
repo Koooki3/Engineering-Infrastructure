@@ -25,7 +25,7 @@ reports/                     # 已脱敏的证据、决策、验证记录（不�
 - 默认：实质工程任务开始时 Agent 自动载入；你也可以直接说“按 engineering-workflow，Critical 档做”。不想要流程就说“直接做”。
 - 档位：Fast（文档/低风险小修）、Standard（一般功能/非平凡修复）、Critical（架构、并发、数据迁移、安全、发布）。`ewk.py route` 给建议，风险升高立即升档，降档要写理由。
 - 证据：`ewk.py run --evidence E.json --id unit -- <命令>`，交付前 `ewk.py check --evidence E.json --require unit`。代码一改旧 PASS 即 STALE。
-- 机械检查：`ewk.py guard --base <基线>`（或 `--worktree-only`）；项目配置放仓库根 `.ewk.json`：`{"protected_paths":[],"local_path_re":"","bases":[]}`。
+- 机械检查：`ewk.py guard --base <基线>`（或 `--worktree-only`、`--max-instruction-bytes <N>`）；项目配置放仓库根 `.ewk.json`：`{"protected_paths":[],"local_path_re":"","bases":[],"max_instruction_bytes":null,"instruction_files":["AGENTS.md","CLAUDE.md"]}`。
 - 扩展领域：在 `references/verification.md` 的领域表加一行，只写已被本机项目验证的能力；项目专属命令和不变量留在项目自己的 AGENTS.md / 脚本。
 - 部署：复制 `deploy/plan.example.json` 到仓库之外（如 `~/.ewk/plan.json`），把 `<ABS_PATH_TO>`、`<HOME>` 换成本机真实绝对路径（Windows 与 WSL 各用各自环境的路径与原生 Python）；先 `deploy.py apply --plan <plan> --state <state>`，状态文件与备份目录同样放在仓库之外（如 `~/.ewk/deployments/`），再 `verify`。目标指令文件不存在时会被创建，回滚时删除。
 - 升级：改源目录 → `python -m unittest discover -s tests` → `deploy.py apply`（用新的 `--state` 文件）→ `verify`。

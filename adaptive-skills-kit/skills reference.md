@@ -106,7 +106,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Trust** Bundled core
 - **Status** BUNDLED
 - **Verified** 2026-11-29
-- **Version** `879d9f14baf78a3b07133031c9982d02c6e7b3c5314b5106f972ff549dd54aa5`
+- **Version** `4e39dabbcc4cec74e08cd8f7d82324386274295dcd6f97efabf6afd9a594777b`
 
 ## team-mode
 
@@ -274,7 +274,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Trust** Bundled core
 - **Status** BUNDLED
 - **Verified** 2026-11-29
-- **Version** `afd40bd953fdef409d52f9f7fc382c4791cb5b83ff42eeaf4e64def9e50f8acf`
+- **Version** `c194f324522b0fbe80fe267e45cf469f8dacdf287e57a248f44989b63a842b2b`
 
 ## playwright
 

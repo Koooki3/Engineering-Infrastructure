@@ -49,7 +49,7 @@ Define / Design 阶段遇到实际能力缺口时，调用 `adaptive-skills` 解
 
 - `ewk.py run --evidence E.json --id ID [--timeout S] -- <cmd…>`：运行并写入记录（退出码、耗时、状态指纹）。超时杀整个进程树，退出码 124。
 - `ewk.py check --evidence E.json [--require ID,ID] [--allow-unbound]`：复查状态和输入。缺字段或 Git 内未绑定的 PASS 报错，证据缺失或损坏退出 2。命令改动工作树须重跑。
-- `ewk.py guard [--base REF | --worktree-only]`：受保护路径、U+FFFD 乱码、含中文 .ps1 缺 BOM、新增行中的密钥/本地路径；项目配置放仓库根 `.ewk.json`。取证失败退出 2，绝不当作通过。
+- `ewk.py guard [--base REF | --worktree-only] [--max-instruction-bytes N]`：受保护路径、U+FFFD 乱码、.ps1 BOM/混用换行/PS 5.1 退出码卫生、新增行密钥/本地路径与可选根指令字节预算；配置放仓库根 `.ewk.json`。取证失败退出 2，绝不当作通过。
 - 每项任务在仓库外或 `.ewk/` 使用独立证据文件。状态覆盖 Git 改动、未跟踪文件和子模块。用 `run --input FILE` 绑定实际依赖的忽略文件或外部产物。
 
 ## 6. 按需读取

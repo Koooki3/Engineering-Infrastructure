@@ -654,13 +654,20 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
     def test_pr_body_lint_positive_and_private_path_rejection(self):
         tool = SOURCE / 'pr-authoring-kit/pr-authoring/tools/lint_pr_body.py'
         body = self.base / 'body.md'
-        content = '## Summary\n\nPortable changes.\n\n## Validation\n\nUnit tests passed.\n\n## 中文摘要\n\n测试已通过。\n'
+        content = ('## Summary\n\nPortable changes (see https://example.com/a/b).\n\n'
+                   '## Validation\n\nUnit tests passed.\n\n## 中文摘要\n\n测试已通过。\n')
         body.write_text(content, encoding='utf-8')
         argv = [sys.executable, str(tool), '--title', 'feat: test the portable deployment flow', str(body)]
         self.assertEqual(subprocess.run(argv, capture_output=True, check=False, timeout=15).returncode, 0)
-        body.write_text(content.replace('Portable changes.', 'Details at C:\\Users\\private\\project.'), encoding='utf-8')
-        result = subprocess.run(argv, capture_output=True, check=False, timeout=15)
-        self.assertNotEqual(result.returncode, 0)
+        for bad_snippet in ('Details at C:\\Users\\private\\project.', 'Details at D:/private/project.', 'Bad \ufffd text.'):
+            with self.subTest(bad_snippet=bad_snippet):
+                body.write_text(content.replace('Portable changes (see https://example.com/a/b).', bad_snippet),
+                                encoding='utf-8')
+                result = subprocess.run(argv, capture_output=True, check=False, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+        body.write_text(content, encoding='utf-8')
+        bad_title = [sys.executable, str(tool), '--title', 'feat: bad \ufffd title', str(body)]
+        self.assertNotEqual(subprocess.run(bad_title, capture_output=True, check=False, timeout=15).returncode, 0)
 
 
 if __name__ == '__main__':

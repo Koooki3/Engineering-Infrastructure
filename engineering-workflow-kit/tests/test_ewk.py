@@ -580,6 +580,99 @@ class TestGuard(Repo):
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "oops")
         self.assertEqual(ewk("guard", "--repo", self.repo, "--base", "base").returncode, 1)
 
+    def test_ps1_mixed_eol_rejected_consistent_eol_accepted(self):
+        self.write("lf.ps1", b"Write-Host 'a'\nWrite-Host 'b'\n", mode="wb")
+        self.write("crlf.ps1", b"Write-Host 'a'\r\nWrite-Host 'b'\r\n", mode="wb")
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        self.write("mixed.ps1", b"Write-Host 'a'\r\nWrite-Host 'b'\n", mode="wb")
+        r = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("mixes CRLF and LF", r.stdout)
+
+    def test_ps1_native_exit_hygiene_positive_and_negative(self):
+        # Negative 1: $ErrorActionPreference='Stop' around & $exe + $LASTEXITCODE without 'Continue'
+        self.write("stop_bad.ps1",
+                   "$ErrorActionPreference = 'Stop'\n& $dotnet test\nif ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n")
+        r = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("ErrorActionPreference='Stop'", r.stdout)
+        os.unlink(os.path.join(self.repo, "stop_bad.ps1"))
+
+        # Positive 1: scoped 'Continue' around native invocation + fail-closed $null check
+        self.write("stop_ok.ps1", (
+            "$ErrorActionPreference = 'Stop'\n"
+            "$prev = $ErrorActionPreference\n"
+            "$ErrorActionPreference = 'Continue'\n"
+            "try {\n"
+            "    $global:LASTEXITCODE = 0\n"
+            "    & $dotnet test\n"
+            "    $code = if ($null -eq $LASTEXITCODE) { 1 } else { [int]$LASTEXITCODE }\n"
+            "} finally {\n"
+            "    $ErrorActionPreference = $prev\n"
+            "}\n"
+            "exit $code\n"
+        ))
+        # Positive 2: commented-out Stop + scriptblock invocation without LASTEXITCODE
+        self.write("comment_ok.ps1", "# $ErrorActionPreference = 'Stop'\n& $action\n")
+        self.write("else_ok.ps1", "if ($null -eq $LASTEXITCODE) {\n    exit 1\n} else {\n    exit 0\n}\n")
+        r_ok = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r_ok.returncode, 0, r_ok.stdout)
+
+        # Negative 2: fail-open $null -eq $LASTEXITCODE variants
+        for idx, snippet in enumerate((
+            "if ($null -eq $LASTEXITCODE) { exit 0 }\n",
+            "if ($LASTEXITCODE -eq $null) {\n    $code = 0\n}\n",
+            "$code = if ($null -eq $global:LASTEXITCODE) { 0 } else { $global:LASTEXITCODE }\n",
+        )):
+            with self.subTest(idx=idx):
+                p = self.write("failopen.ps1", snippet)
+                rf = ewk("guard", "--repo", self.repo, "--worktree-only")
+                self.assertEqual(rf.returncode, 1, rf.stdout)
+                self.assertIn("fail-open", rf.stdout)
+                os.unlink(p)
+
+    def test_instruction_byte_budget_config_cli_and_validation(self):
+        self.write("AGENTS.md", "a" * 300 + "\n")
+        git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "agents")
+        # Default: no budget configured -> OK
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        # CLI budget exceeded even on clean worktree -> FAIL (exit 1)
+        r_cli = ewk("guard", "--repo", self.repo, "--worktree-only", "--max-instruction-bytes", "200")
+        self.assertEqual(r_cli.returncode, 1, r_cli.stdout)
+        self.assertIn("max_instruction_bytes=200", r_cli.stdout)
+        # CLI budget within limit -> OK
+        self.assertEqual(
+            ewk("guard", "--repo", self.repo, "--worktree-only", "--max-instruction-bytes", "400").returncode, 0
+        )
+        # .ewk.json budget + custom instruction_files
+        self.write("docs/RULES.md", "b" * 150 + "\n")
+        self.write(".ewk.json", json.dumps({
+            "max_instruction_bytes": 100,
+            "instruction_files": ["AGENTS.md", "docs/RULES.md"],
+        }))
+        r_cfg = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r_cfg.returncode, 1, r_cfg.stdout)
+        self.assertIn("AGENTS.md", r_cfg.stdout)
+        self.assertIn("docs/RULES.md", r_cfg.stdout)
+        # CLI overrides .ewk.json
+        self.assertEqual(
+            ewk("guard", "--repo", self.repo, "--worktree-only", "--max-instruction-bytes", "500").returncode, 0
+        )
+        # Invalid CLI/config values fail closed with exit 2
+        self.assertEqual(
+            ewk("guard", "--repo", self.repo, "--worktree-only", "--max-instruction-bytes", "0").returncode, 2
+        )
+        for bad_conf in (
+            {"max_instruction_bytes": True},
+            {"max_instruction_bytes": -10},
+            {"instruction_files": ["../escape.md"]},
+            {"instruction_files": ["C:AGENTS.md"]},
+            ["not-an-object"],
+        ):
+            with self.subTest(bad_conf=bad_conf):
+                self.write(".ewk.json", json.dumps(bad_conf))
+                self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 2)
+
 
 class TestRoute(unittest.TestCase):
     def route(self, files, *flags):
