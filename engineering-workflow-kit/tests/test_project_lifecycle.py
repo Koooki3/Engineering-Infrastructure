@@ -306,6 +306,98 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertEqual(marker.read_bytes(), b'unrelated work in progress')
         self.assertFalse(self.cli('cleanup', 'clean', '--released', '--apply')['applied'])
 
+    def interrupt_cleanup(self, name, after_remove):
+        script = """import os, runpy, sys
+from pathlib import Path
+cli, repo, name, point = sys.argv[1:]
+sys.path.insert(0, str(Path(cli).parent))
+engine = runpy.run_path(cli)
+entry = engine['main']
+namespace = entry.__globals__
+git, save = namespace['git'], namespace['save']
+def interrupted_git(cwd, *args, **kwargs):
+    if point == 'before' and args[:2] == ('worktree', 'remove'):
+        os._exit(71)
+    return git(cwd, *args, **kwargs)
+def interrupted_save(path, data):
+    if point == 'after' and data.get('phase') == 'ARCHIVED':
+        os._exit(71)
+    save(path, data)
+namespace.update(git=interrupted_git, save=interrupted_save)
+sys.exit(entry(['--repo', repo, 'cleanup', name, '--released', '--apply']))
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(CLI), str(self.repo), name,
+                                 'after' if after_remove else 'before'], capture_output=True, timeout=40)
+        self.assertEqual(result.returncode, 71, result.stdout + result.stderr)
+
+    def test_cleanup_recovers_interruption_after_remove(self):
+        self.prepare('interrupted')
+        tree = self.root / 'interrupted'
+        record = self.state / 'tasks/interrupted.json'
+        self.interrupt_cleanup('interrupted', after_remove=True)
+        self.assertFalse(tree.exists())
+        archive = 'refs/ewk/archive/interrupted'
+        self.assertEqual(self.git('rev-parse', archive), self.base)
+        self.assertEqual(json.loads(record.read_bytes())['phase'], 'ARCHIVING')
+        self.cli('gate', '--task', 'interrupted', '--close', blocked=True)
+        self.assertFalse(self.cli('cleanup', 'interrupted', '--released')['applied'])
+        tree.mkdir()
+        marker = tree / 'unrelated.txt'
+        marker.write_bytes(b'new work in the old location')
+        self.cli('cleanup', 'interrupted', '--released', '--apply', blocked=True)
+        self.assertEqual(marker.read_bytes(), b'new work in the old location')
+        marker.unlink()
+        tree.rmdir()
+        self.git('worktree', 'add', '--detach', str(tree), self.base)
+        self.cli('cleanup', 'interrupted', '--released', '--apply', blocked=True)
+        self.assertTrue(tree.is_dir())
+        self.git('worktree', 'remove', '--', str(tree))
+        self.git('update-ref', '-d', archive, self.base)
+        self.cli('cleanup', 'interrupted', '--released', '--apply', blocked=True)
+        self.git('update-ref', archive, self.base)
+        self.assertTrue(self.cli('cleanup', 'interrupted', '--released', '--apply')['applied'])
+        self.assertEqual(self.cli('gate', '--task', 'interrupted', '--close')['status'], 'PASS')
+        self.git('update-ref', '-d', archive, self.base)
+        self.cli('gate', '--task', 'interrupted', '--close', blocked=True)
+        missing = '1' * len(self.base)
+        loose_ref = self.repo / '.git' / archive
+        loose_ref.parent.mkdir(parents=True, exist_ok=True)
+        loose_ref.write_text(missing + '\n', encoding='ascii')
+        task = json.loads(record.read_bytes())
+        record.write_text(json.dumps({**task, 'candidate_sha': missing}), encoding='utf-8')
+        self.cli('gate', '--task', 'interrupted', '--close', blocked=True)
+
+    def test_cleanup_rechecks_existing_tree_on_resumed_remove(self):
+        self.prepare('interrupted')
+        tree = self.root / 'interrupted'
+        self.interrupt_cleanup('interrupted', after_remove=False)
+        marker = tree / 'user.txt'
+        marker.write_bytes(b'new content after release')
+        self.cli('cleanup', 'interrupted', '--released', '--apply', blocked=True)
+        self.assertEqual(marker.read_bytes(), b'new content after release')
+        marker.unlink()
+        self.assertTrue(self.cli('cleanup', 'interrupted', '--released', '--apply')['applied'])
+        self.assertFalse(tree.exists())
+
+    def test_cleanup_refuses_replacement_before_removal_starts(self):
+        self.prepare('registered')
+        tree = self.root / 'registered'
+        self.git('worktree', 'remove', '--', str(tree))
+        self.git('worktree', 'add', '--detach', str(tree), self.base)
+        self.cli('cleanup', 'registered', '--released', '--apply', blocked=True)
+        self.assertTrue(tree.is_dir())
+        self.assertEqual(self.git('rev-parse', 'HEAD', cwd=tree), self.base)
+
+    @unittest.skipIf(sys.platform == 'win32', 'literal trailing space in a POSIX directory')
+    def test_cleanup_keeps_trailing_space_in_git_worktree_path(self):
+        tree = self.root / 'candidate '
+        self.cli('integrate', 'space', '--path', str(tree), '--owner', 'fixture', '--base', 'refs/heads/main')
+        result = self.cli('cleanup', 'space', '--released')
+        self.assertEqual(result['worktree'], str(tree))
+        self.assertTrue(tree.is_dir())
+        self.assertTrue(self.cli('cleanup', 'space', '--released', '--apply')['applied'])
+        self.assertFalse(tree.exists())
+
     def test_checkpoint_and_knowledge_stay_local(self):
         source = self.root / 'context.json'
         data = {key: 'required fact' for key in ('owner','goal','constraints','acceptance','decisions','evidence','next')}

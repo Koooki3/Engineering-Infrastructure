@@ -110,7 +110,8 @@ def status(cwd, ignored=False):
 
 def worktrees(cwd):
     blocks = git(cwd, 'worktree', 'list', '--porcelain', '-z').split(b'\0\0')
-    return [dict(string(field).partition(' ')[::2] for field in block.split(b'\0') if field) for block in blocks if block]
+    return [dict(field.decode('utf-8', errors='surrogateescape').partition(' ')[::2]
+                 for field in block.split(b'\0') if field) for block in blocks if block]
 
 
 def submodule_status(cwd):
@@ -245,6 +246,10 @@ def empty_path(path):
         raise ValueError('Worktree destination must be absent under an existing directory')
 
 
+def worktree_ref(name):
+    return 'refs/worktree/ewk/owner/' + name
+
+
 def owned_tree(cwd, task, require_ready=True):
     tree = Path(task['path'])
     no_links(tree)
@@ -253,6 +258,9 @@ def owned_tree(cwd, task, require_ready=True):
         raise ValueError('Managed detached worktree is unavailable, active in Git, or changed')
     if require_ready and (task['phase'] != 'READY' or entry['HEAD'] != task['candidate_sha']):
         raise ValueError('Worktree does not match a ready integration candidate')
+    owner_ref = task.get('worktree_ref')
+    if owner_ref and optional(tree, 'rev-parse', '--verify', owner_ref) != task['candidate_sha']:
+        raise ValueError('Registered worktree is missing its recorded ownership ref')
     return tree, entry['HEAD']
 
 
@@ -281,6 +289,8 @@ def integrate(cwd, record, path, manifest, owner):
         task['submodules'] = submodule_status(path)
         if status(path):
             raise ValueError('Candidate is dirty after integration')
+        task['worktree_ref'] = worktree_ref(record.stem)
+        git(path, 'update-ref', task['worktree_ref'], task['candidate_sha'], '0' * len(task['candidate_sha']))
         task['phase'] = 'READY'
     except (OSError, ValueError, KeyboardInterrupt):
         task['phase'] = 'BLOCKED'
@@ -610,26 +620,60 @@ def deploy(cwd, state, task):
     return {'status': 'VERIFIED', **receipt}
 
 
+def archived_candidate(cwd, task, name):
+    archive = 'refs/ewk/archive/' + name
+    if task.get('archive') != archive:
+        return False
+    candidate = optional(cwd, 'rev-parse', '--verify', archive + '^{commit}')
+    return candidate is not None and candidate == task.get('candidate_sha')
+
+
+def retain_candidate(cwd, ref, sha):
+    previous = optional(cwd, 'rev-parse', '--verify', ref)
+    if previous is None:
+        git(cwd, 'update-ref', ref, sha, '0' * len(sha))
+    elif previous != sha:
+        raise ValueError(f'Cleanup ref has a different SHA: {ref}')
+
+
 def cleanup(cwd, state, task, name, released, apply):
     if task['phase'] == 'ARCHIVED':
+        if not archived_candidate(cwd, task, name):
+            raise ValueError('Archive ref no longer points to the recorded candidate')
         return {'archive': task['archive'], 'sha': task['candidate_sha'], 'applied': False}
-    tree, sha = owned_tree(cwd, task, require_ready=False)
-    if not released or task['phase'] not in {'READY', 'CLOSED'} or status(tree, ignored=True):
+    if not released or task['phase'] not in {'READY', 'CLOSED', 'ARCHIVING'}:
         raise ValueError('Cleanup needs a ready, released worktree with no tracked, untracked or ignored files')
     if (state / 'pending.json').exists():
         raise ValueError('A pending deployment may still depend on this worktree')
-    if sha != task['candidate_sha']:
-        raise ValueError('Worktree advanced outside the recorded candidate')
+    record = state / 'tasks' / (name + '.json')
     archive = 'refs/ewk/archive/' + name
+    ownership = worktree_ref(name)
+    tree, sha = Path(task['path']), task['candidate_sha']
+    resuming = task['phase'] == 'ARCHIVING'
+    if resuming and not archived_candidate(cwd, task, name):
+        raise ValueError('Archive ref no longer points to the recorded candidate')
+    removed = resuming and not os.path.lexists(tree)
+    if removed:
+        no_links(tree)
+        if any(Path(entry['worktree']) == tree for entry in worktrees(cwd)):
+            raise ValueError('Worktree directory is missing but Git still registers it')
+    else:
+        _, current = owned_tree(cwd, task, require_ready=False)
+        if current != sha:
+            raise ValueError('Worktree advanced outside the recorded candidate')
+        if status(tree, ignored=True):
+            raise ValueError('Cleanup needs a ready, released worktree with no tracked, untracked or ignored files')
     output = {'worktree': str(tree), 'archive': archive, 'sha': sha, 'applied': apply}
     if apply:
-        previous = optional(cwd, 'rev-parse', '--verify', archive)
-        if previous is None:
-            git(cwd, 'update-ref', archive, sha, '0' * len(sha))
-        elif previous != sha:
-            raise ValueError('Archive ref has a different SHA')
-        git(cwd, 'worktree', 'remove', '--', str(tree))
-        save(state / 'tasks' / (name + '.json'), {**task, 'phase': 'ARCHIVED', 'archive': archive})
+        if not resuming:
+            retain_candidate(cwd, archive, sha)
+            if not task.get('worktree_ref'):
+                retain_candidate(tree, ownership, sha)
+            task = {**task, 'worktree_ref': ownership, 'phase': 'ARCHIVING', 'archive': archive}
+            save(record, task)
+        if not removed:
+            git(cwd, 'worktree', 'remove', '--', str(tree))
+        save(record, {**task, 'phase': 'ARCHIVED', 'archive': archive})
     return output
 
 
@@ -721,6 +765,7 @@ def delivery_gate(cwd, state, args, task):
         except ValueError:
             checks['baseline'] = 'BLOCKED'
     if task:
+        archived = task['phase'] == 'ARCHIVED' and archived_candidate(cwd, task, args.task)
         try:
             validate_pins(cwd, task)
             accounted = set(task['skipped']) | {item['source_sha'] for item in task['applied']}
@@ -730,11 +775,11 @@ def delivery_gate(cwd, state, args, task):
                 contract = project_contract(state)
                 allowed_output = (str(tree / contract['artifact']),) if contract else ()
                 complete = complete and state_id(str(tree), exclude=allowed_output) == sha
-            checks['inputs'] = 'PASS' if complete and task['phase'] in {'READY', 'ARCHIVED'} else 'BLOCKED'
+            checks['inputs'] = 'PASS' if complete and (task['phase'] == 'READY' or archived) else 'BLOCKED'
         except (KeyError, ValueError):
             checks['inputs'] = 'BLOCKED'
         if args.close:
-            checks['worktree'] = 'PASS' if task['phase'] == 'ARCHIVED' else 'PENDING'
+            checks['worktree'] = 'PASS' if archived else 'BLOCKED' if task['phase'] == 'ARCHIVED' else 'PENDING'
     if args.runtime:
         try:
             stable = mapping(state / 'stable.json')
