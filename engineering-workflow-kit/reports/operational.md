@@ -2,7 +2,20 @@
 
 ## Current production baseline
 
-Windows and WSL deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`. Documentation commits can advance `main` while the verified production distribution stays in place.
+Windows and WSL deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`). Documentation commits can advance `main` while the verified production distribution stays in place.
+
+| Host | Adapters verified | Repeat plan | Production rollback preflight |
+| --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 10 of 10 targets |
+| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
+
+Both installed CLIs verified `integrity: OK` and `REPORT_ONLY`, and both hosts completed an isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drill before production apply. All 165 native tests passed on Windows and WSL (`37` tools, `26` Adaptive Skills, `102` Engineering Workflow with one POSIX skip on WSL) with `-W error::ResourceWarning`, and all four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47627776326)
+
+Hot-path probing now batches read-only Git queries in `lifecycle.py` and `ewk.py`, streams file hashing in `store.py`, and caches ancestor checks in `global_setup.py`. On Windows (`n = 7` runs each), `lifecycle.py inspect --event resume` dropped from `710.4 ms` to `270.5 ms` (`-61.9%`), `setup.py verify` from `442.6 ms` to `308.0 ms` (`-30.4%`), `ewk.py check` from `301.8 ms` to `234.6 ms` (`-22.3%`), and zero-change `setup.py plan` from `324.1 ms` to `303.1 ms` (`-6.5%`); WSL wall-clock latency was not separately benchmarked. Source repository size decreased by `221,692` bytes (`-15.85%`, `107 → 102` files) after removing six unreferenced legacy PNGs and stripping an opaque alpha channel from `ei-eval-pilot.png`, while the 52-file shared runtime grew by `7,292` bytes (`733,723 → 741,015`) due to OS-atomic no-clobber (`os.rename` / `renameat2(RENAME_NOREPLACE)` / `os.link` fallback) and parallel probing code. Bounded formal models and explicit counterexamples live in `tools/test_invariants.py` and `tools/test_recovery_model.py`. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
+
+## Prior production maintenance
+
+Windows and WSL previously deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`.
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- |
@@ -13,9 +26,7 @@ Windows and WSL Codex discovered all three CORE Skills in a blank workspace and 
 
 Planning now reads the deployment record and the existing Codex rules once each in the isolated I/O probe. Tests cover a concurrent edit after the deployment record is read and a rules file that briefly changes and then returns to its original bytes. Nine paired zero-change plan runs per host found timing differences within the noise measured by same-version runs. The 52-file runtime totals 730,580 logical bytes, up 2,552 from the preceding distribution. [Correctness and I/O evidence](../../docs/governance/requirements-eval-ledger.md)
 
-## Prior production maintenance
-
-Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`.
+Earlier, Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`.
 
 | Host | Existing adapters updated | Integrity | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- | --- |
