@@ -316,7 +316,7 @@ CORE tree hashes pin bundled content. Public bundle pins include the source revi
 - **Trust** Bundled core
 - **Status** BUNDLED
 - **Verified** 2026-11-29
-- **Version** `a583595437d5b71815763e0539735d98912e1e9a0775630719c44cdef3c9cbe3`
+- **Version** `37f75e88c8036753c75500367fedf7cb9cf857c72f99f4ce6c5f56072f8bc851`
 
 ## skills-maintenance
 

@@ -129,6 +129,23 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(installed('rollback', transaction)['rolled_back'], transaction)
         self.assertFalse(runtime.exists())
 
+    def test_apply_reuses_plan_scan_and_rechecks_it_before_writing(self):
+        first = self.apply()['transaction']
+        runtime = self.state / 'runtime'
+        with patch.object(global_setup, 'signature', wraps=store.signature) as scan:
+            self.assertIsNone(self.apply()['transaction'])
+        self.assertEqual(sum(call.args == (runtime,) for call in scan.call_args_list), 1)
+
+        def change_then_commit(root, changes):
+            (runtime / 'README.md').write_bytes(b'an external change after planning\n')
+            return store.transact(root, changes)
+
+        with patch.object(skills, 'transact', side_effect=change_then_commit):
+            err = self.cli('apply', '--agents', 'codex', 'claude', 'opencode', 'antigravity', code=1)
+        self.assertIn('Target changed since planning', err)
+        self.assertEqual({p.stem for p in (self.state / 'history').glob('*.json')}, {first})
+        self.assertFalse((self.state / 'pending.json').exists())
+
     def test_bundle_packages_the_same_core_bytes_it_validated(self):
         with patch.object(catalog, 'files', wraps=catalog.files) as captured:
             _, packaged = global_setup.bundle(SOURCE)
@@ -323,6 +340,11 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
         recorded = self.cli('feedback', 'local-test', 'VERIFIED', '--agent', 'codex', '--seconds', '2')
         self.assertEqual(recorded['seconds'], 2)
         self.assertEqual(self.cli('verify')['integrity'], 'OK')
+        original = dest.read_bytes()
+        dest.write_bytes(original + b'\nExternal edit.\n')
+        err = self.cli('apply', '--agents', 'codex', 'claude', 'opencode', 'antigravity', code=1)
+        self.assertIn('Resolve deployment drift', err)
+        self.assertIn(str(dest.parent), err)
 
     def test_adversarial_payload_and_scope(self):
         self.apply()

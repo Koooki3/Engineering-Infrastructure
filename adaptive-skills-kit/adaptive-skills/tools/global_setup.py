@@ -259,16 +259,18 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
     return state, changes
 
 
-def verify(root, state):
+def verify(root, state, observed=None):
     if state is None:
         raise ValueError('No global deployment found')
     issues = []
+    observed = observed or {}
     expected = {root / 'runtime': ['tree', state['revision']]}
     for name, digest in state['managed'].items():
         expected.update({Path(pair[0]) / name: digest for pair in state['adapters'].values()})
     for path, sig in expected.items():
         check_path(path, include_leaf=False)
-        if signature(path) != sig:
+        current = observed[path] if path in observed else signature(path)
+        if current != sig:
             issues.append(str(path))
     for name, value in state['docs'].items():
         path = Path(name)

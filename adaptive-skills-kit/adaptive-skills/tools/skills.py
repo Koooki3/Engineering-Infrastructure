@@ -361,7 +361,9 @@ def run(args):
             output({'rolled_back': args.transaction})
         elif args.command == 'apply':
             state, changes = plan(args, source, root, home)
-            issues = setup.verify(root, setup.state_at(root)) if (root / 'deployment.json').exists() else []
+            # transact independently rechecks every planned path before writing.
+            observed = {path: before for path, before, _ in changes}
+            issues = setup.verify(root, setup.state_at(root), observed) if (root / 'deployment.json').exists() else []
             if issues:
                 raise ValueError('Resolve deployment drift: ' + ', '.join(issues))
             txn = transact(root, changes)
