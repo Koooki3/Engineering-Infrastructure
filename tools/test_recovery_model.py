@@ -92,8 +92,14 @@ def advance(operation, state):
         next_phase = "save target" if operation.before is not None else "activate"
         return replace(state, phase=next_phase)
     if phase == "save target":
+        return replace(state, target=None, backup=state.target, phase="verify backup")
+    if phase == "verify backup":
+        if state.backup != operation.before:
+            if state.target is None:
+                return replace(state, target=state.backup, backup=None, phase="refused")
+            return replace(state, phase="refused")
         next_phase = "commit" if operation.after is None else "activate"
-        return replace(state, target=None, backup=state.target, phase=next_phase)
+        return replace(state, phase=next_phase)
     if phase == "activate":
         return replace(state, target=state.staged, staged=None, phase="commit")
     if phase == "commit":
@@ -354,6 +360,20 @@ class RecoveryModelTests(unittest.TestCase):
                 self.assertEqual((held.target, held.held, held.journal), (None, FOREIGN, PENDING))
                 self.assertEqual(advance(operation, held), replace(held, target=FOREIGN, held=None, phase="refused"))
                 retry = replace(held, phase="validate recovery")
+                self.assertEqual(advance(operation, retry), replace(retry, phase="refused"))
+
+    def test_foreign_backup_cannot_be_published_or_removed_after_interruption(self):
+        for name in ("update", "delete"):
+            operation = OPERATIONS[name]
+            for state in explore(operation):
+                if state.phase != "save target":
+                    continue
+                saved = advance(operation, replace(state, target=FOREIGN))
+                self.assertEqual((saved.target, saved.backup, saved.journal), (None, FOREIGN, PENDING))
+                self.assertEqual(advance(operation, saved), replace(saved, target=FOREIGN, backup=None, phase="refused"))
+                occupied = replace(saved, target=REPLACEMENT)
+                self.assertEqual(advance(operation, occupied), replace(occupied, phase="refused"))
+                retry = replace(saved, phase="validate recovery")
                 self.assertEqual(advance(operation, retry), replace(retry, phase="refused"))
 
     def test_false_transition_is_detected(self):

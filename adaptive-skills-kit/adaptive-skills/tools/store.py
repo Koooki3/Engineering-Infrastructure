@@ -285,7 +285,12 @@ def transact(root, changes):
             if signature(scratch / 'new') != rec['after'] or signature(dest) != rec['before']:
                 raise ValueError(f"Pre-activation integrity check failed: {dest}")
             if rec['before'] is not None:
-                replace(dest, scratch / 'old', vacant=True)
+                old = scratch / 'old'
+                replace(dest, old, vacant=True)
+                if signature(old) != rec['before']:
+                    if not os.path.lexists(dest):
+                        replace(old, dest, vacant=True)
+                    raise ValueError(f"Saved target drifted during activation: {dest}")
             if payload is not None:
                 replace(scratch / 'new', dest, vacant=True)
         for rec in records:

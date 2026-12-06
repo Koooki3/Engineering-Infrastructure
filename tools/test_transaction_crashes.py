@@ -229,6 +229,35 @@ class TransactionCrashTests(unittest.TestCase):
                 self.assertFalse((root / "pending.json").exists())
                 self.assertEqual(list(base.glob(".ei-*")), [])
 
+    def test_apply_refuses_a_concurrent_edit_moved_to_backup(self):
+        for occupied in (False, True):
+            with self.subTest(destination_recreated=occupied):
+                base = self.fixture()
+                root, target = base / "state", base / "rules.md"
+                original, edited, recreated = b"Original.\n", b"Concurrent edit.\n", b"Another edit.\n"
+                target.write_bytes(original)
+                rename = store.replace
+
+                def edit_at_backup(source, destination, **kwargs):
+                    if source == target and destination.name == "old":
+                        store.atomic(target, edited)
+                        rename(source, destination, **kwargs)
+                        if occupied:
+                            target.write_bytes(recreated)
+                        return
+                    rename(source, destination, **kwargs)
+
+                with store.locked(root), patch.object(store, "replace", edit_at_backup):
+                    with self.assertRaisesRegex(ValueError, "drift"):
+                        store.transact(root, [(target, store.signature(target), b"Replacement.\n")])
+                self.assertEqual(target.read_bytes(), recreated if occupied else edited)
+                self.assertFalse(list((root / "history").glob("*.json")))
+                pending = root / "pending.json"
+                self.assertTrue(pending.is_file())
+                if occupied:
+                    record, = store.read_journal(pending)
+                    self.assertEqual((Path(record["scratch"]) / "old").read_bytes(), edited)
+
     def test_interrupted_rollback_retains_an_unverified_held_edit(self):
         base = self.fixture()
         root = base / "state"
