@@ -587,8 +587,8 @@
   },
   "schema": 1,
   "sha256": {
-    "adaptive-skills": "462e8c05c2ef3935b5680a4e71d448ffe6518a27e32a94f8527ab9d0622b566c",
-    "engineering-workflow": "31a04301f80d2eb2e4783c3b896355552146e02728885395d456d89e17bd75fb",
+    "adaptive-skills": "574f6d3c2da79a961f1b758cfc61d87bbcaaa6f0dc4fdcc20f1e96ca9e914057",
+    "engineering-workflow": "879d9f14baf78a3b07133031c9982d02c6e7b3c5314b5106f972ff549dd54aa5",
     "pr-authoring": "afd40bd953fdef409d52f9f7fc382c4791cb5b83ff42eeaf4e64def9e50f8acf"
   }
 }

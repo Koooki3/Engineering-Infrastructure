@@ -643,6 +643,33 @@ class TestRoute(unittest.TestCase):
         self.assertEqual(crit["recommended_methods"],
                          ["formal-verification-contract", "interrogate-evidence"])
 
+    def test_append_evidence_retries_transient_windows_replace_lock(self):
+        sys.path.insert(0, os.path.dirname(EWK))
+        try:
+            import ewk as ewk_mod
+            from unittest.mock import patch
+            with tempfile.TemporaryDirectory() as tmp:
+                ev = os.path.join(tmp, "ev.json")
+                real_replace = os.replace
+                attempts = []
+
+                def flaky_replace(src, dst):
+                    attempts.append((src, dst))
+                    if len(attempts) == 1:
+                        err = PermissionError(13, "locked")
+                        err.winerror = 5
+                        raise err
+                    return real_replace(src, dst)
+
+                with patch.object(ewk_mod.os, "replace", side_effect=flaky_replace), \
+                     patch.object(ewk_mod.time, "sleep"):
+                    ewk_mod.append_evidence(ev, {"version": 1, "records": []}, {"id": "r1", "status": "PASS"})
+                self.assertEqual(len(attempts), 2)
+                self.assertEqual(jload(ev)["records"][0]["id"], "r1")
+                self.assertFalse(os.path.exists(ev + ".tmp"))
+        finally:
+            sys.path.pop(0)
+
 
 if __name__ == "__main__":
     unittest.main()

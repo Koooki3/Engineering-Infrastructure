@@ -34,9 +34,37 @@ TAIL_CHARS = 800
 # ----------------------------------------------------------------- git helpers
 def git(repo, *args):
     try:
-        return subprocess.run(["git", "-C", repo, *args], capture_output=True)
+        env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+        return subprocess.run(["git", "-C", repo, *args], capture_output=True, env=env)
     except OSError:
         return None
+
+
+def _git_parallel(repo, calls):
+    """Run independent read-only git calls concurrently without leaking handles."""
+    env = dict(os.environ, GIT_OPTIONAL_LOCKS="0")
+    procs = []
+    results = [None] * len(calls)
+    try:
+        for args in calls:
+            procs.append(subprocess.Popen(["git", "-C", repo, *args], stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env))
+        for idx, proc in enumerate(procs):
+            with proc:
+                out, err = proc.communicate()
+                results[idx] = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
+    except OSError:
+        for proc in procs:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+            try:
+                proc.communicate()
+            except OSError:
+                pass
+        return [None] * len(calls)
+    return results
 
 
 def _norm(p):
@@ -81,8 +109,11 @@ def state_id(repo, exclude=(), _depth=0):
             h.update(part)
 
     diff_flags = ("--binary", "--no-ext-diff", "--no-textconv")
-    index = git(root, "diff", "--cached", "HEAD", *diff_flags, "--ignore-submodules=dirty")
-    worktree = git(root, "diff", *diff_flags, "--ignore-submodules=all")
+    index, worktree, listing = _git_parallel(root, (
+        ("diff", "--cached", "HEAD", *diff_flags, "--ignore-submodules=dirty"),
+        ("diff", *diff_flags, "--ignore-submodules=all"),
+        ("ls-files", "-t", "--stage", "--cached", "--others", "--exclude-standard", "-z"),
+    ))
     for kind, diff in ((b"I", index), (b"W", worktree)):
         if diff is None or diff.returncode != 0:
             return None
@@ -90,7 +121,6 @@ def state_id(repo, exclude=(), _depth=0):
             add(kind, diff.stdout)
             dirty = True
 
-    listing = git(root, "ls-files", "-t", "--stage", "--cached", "--others", "--exclude-standard", "-z")
     if listing is None or listing.returncode != 0:
         return None
     untracked, gitlinks = [], []
@@ -159,9 +189,19 @@ def append_evidence(path, expected, record):
             data = {**expected, "records": [*expected["records"], record]}
             json.dump(data, stream, ensure_ascii=False, indent=2)
             stream.write("\n")
-        os.replace(tmp, path)
+            stream.flush()
+            os.fsync(stream.fileno())
+        for delay in (0.04, 0.08, 0.16, 0.32, 0.64, None):
+            try:
+                os.replace(tmp, path)
+                return
+            except OSError as exc:
+                if delay is None or getattr(exc, "winerror", None) not in {5, 32, 33}:
+                    raise
+                time.sleep(delay)
     except BaseException:
-        os.unlink(tmp)
+        if os.path.exists(tmp):
+            os.unlink(tmp)
         raise
 
 

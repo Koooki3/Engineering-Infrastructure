@@ -71,8 +71,12 @@ EI 坚持**以风险等级（Fast / Standard / Critical）为主轴**，在 Post
 | `3be25c8`、`17826bf` Skill 入口兼容预算和安装后文档链接 | [主入口字节预算](../../engineering-workflow-kit/tests/test_deploy_and_skill.py)与[已安装双语 README 的相对链接回归](../../adaptive-skills-kit/tests/test_lifecycle.py)。 |
 | [早期经验台账 F02–F03](../../engineering-workflow-kit/reports/evidence-and-decisions.md)中的 PowerShell 编码、公开差异误带本机路径、保护文件及后台等待 | [Guard 与命令执行回归](../../engineering-workflow-kit/tests/test_ewk.py)检查 BOM、机器路径、受保护路径和超时后实际子进程退出。 |
 | [早期经验台账 F05](../../engineering-workflow-kit/reports/evidence-and-decisions.md)中的误清用户改动 | [项目生命周期回归](../../engineering-workflow-kit/tests/test_project_lifecycle.py)验证清理拒绝脏工作树，归档成果后保留外部工作树与 Stash。此检查覆盖 EI 自管清理入口。 |
+| `store.py` 审计发现的 `replace(..., vacant=True)` 非原子 TOCTOU 覆盖外部新建文件 | Windows 改用 OS 原子 `os.rename`，Linux 优先 `renameat2(RENAME_NOREPLACE)` / 非目录 `os.link+unlink`；[真实事务回归](../../tools/test_transaction_crashes.py)覆盖文件/目录 no-clobber 与激活前并发新建保护，[状态机模型](../../tools/test_recovery_model.py)含原子 vs 非原子负控制。 |
+| `ewk.py:append_evidence` 落盘缺 `fsync` 与 Windows 瞬时文件锁重试 | 补齐 `flush+fsync` 与有界 `winerror in {5, 32, 33}` 重试；[证据回归](../../engineering-workflow-kit/tests/test_ewk.py)验证瞬时锁失败后记录保留并成功追加。 |
 
 | 不变量或反例 | 证据与范围 |
+| --- | --- |
+| 权限单调性、路由范围、写域互斥与暂停吸收（I01–I05）、验收合取不虚报（I06）、双写者证据前缀单调（I17）、工作树归档可达与清理安全（I14–I15）、发布态恢复探针门禁（I16） | [形式化不变量套件](../../tools/test_invariants.py)穷尽 6,400 授权路由、6,912 验收、256 清理、98 写域、64 暂停/恢复状态，并对 `append_evidence` 双写者、工作树归档与部署发布恢复做有限状态 BFS 探索；每套状态机均附负控制（移除守卫产生明确反例轨迹），并显式编码 ABA、48 bit 脏后缀鸽笼原理及二次读取漂移反例。已接入 `verify_candidate.py` 控制清单与 CI `unittest discover -s tools`。 |
 | --- | --- |
 | 正常提交保留所有目标的最终结果。每个建模的中断状态仍能恢复到事务前。已可检测的漂移在改写前被拒绝。 | [共享日志状态机](../../tools/test_recovery_model.py)穷尽新增、更新、删除的 99 个单目标及 10,690 个双目标和三目标抽象状态。包含重复中断、遗失备份和提前提交的负控制。假设路径互不重叠、单个持锁写者、已完成的重命名原子且在进程中断后保留。另有[真实文件事务回归](../../tools/test_transaction_crashes.py)覆盖 13 次子进程硬退出。 |
 | 事务正在进行时，读者可能看见部分更新。 | 反例是第一项替换已完成且第二项尚未更改，此时共享日志仍是 PENDING。检查要求提交后全部是新版本，恢复后全部回到原版。 |
@@ -132,3 +136,5 @@ Windows 隔离探针记录了普通兼容目录退役时的规划读取次数，
 [有限状态模型](../../tools/test_recovery_model.py)穷举新增、更新、删除及有序二至三目标事务的进程中断与重试，检查正常恢复、外来对象隔离及日志完整性。[本地文件系统回归](../../tools/test_transaction_crashes.py)覆盖预检后编辑、移动前编辑、移动后进程中断和再次恢复。模型假设受管写者共用锁、重命名原子且暂存目录私有，覆盖可观测的持续漂移。
 
 应用阶段也有对应的反例。外部修改发生在目标验签之后、移入备份之前时，旧实现会发布备份签名不符的历史记录。现在只有移动后的备份与计划签名相符，才激活替换内容。若备份包含外部编辑，原路径可用时将编辑移回。原路径已被重建时保留两份内容和待恢复日志。[回归](../../tools/test_transaction_crashes.py)覆盖两种路径，[有限状态模型](../../tools/test_recovery_model.py)覆盖验签前进程中断后的拒绝和数据保留。
+
+以 `b289270` 为对照，本轮并行化 `lifecycle.py:topology` 与 `ewk.py:state_id` 的独立只读 Git 探测、改用 `store.py` 流式目录摘要与递归跳过重复祖先 `check_path`，并复用 `core_snapshot` 哈希。Windows 宿主各 7 轮实测中位数与区间：`lifecycle.py inspect` 从 `710.4 ms [700.4, 737.7]` 降至 `270.5 ms [255.1, 294.6]`（`-61.9%`）；`ewk.py check` 从 `301.8 ms [289.9, 315.3]` 降至 `234.6 ms [217.5, 244.5]`（`-22.3%`）；`setup.py verify` 从 `442.6 ms [379.4, 645.0]` 降至 `308.0 ms [302.2, 316.6]`（`-30.4%`）；零变更 `setup.py plan` 从 `324.1 ms [302.6, 465.5]` 降至 `303.1 ms [292.8, 308.6]`（`-6.5%`）。同时移除 6 张全仓零引用的旧草图 PNG（保留于 Git 历史）并无损剥离 `ei-eval-pilot.png` 冗余不透明 Alpha 通道（像素级一致，`-2,893 B`），源仓库从 `107` 文件 / `1,398,420 B` 缩减至 `102` 文件 / 约 `1.17 MB`（净缩减约 `16%`，已包含新增 `tools/test_invariants.py`）；共享运行时因新增原子 no-clobber 与并行探测代码从 `733,723 B` 变为 `740,897 B`（如实披露，不宣称运行时缩小）。

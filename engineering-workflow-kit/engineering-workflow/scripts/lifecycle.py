@@ -127,31 +127,110 @@ def optional(cwd, *args):
         return None
 
 
+def _git_batch(cwd, commands, timeout=60):
+    """Run independent read-only git calls concurrently with bounded timeout and cleanup."""
+    if timeout < 1 or timeout > 3600:
+        raise ValueError('Timeout must be between 1 and 3600 seconds')
+    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GIT_OPTIONAL_LOCKS='0')
+    flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
+    procs = []
+    deadline = time.monotonic() + timeout
+    try:
+        for args in commands:
+            procs.append(subprocess.Popen(['git', *args], cwd=cwd, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env,
+                                          start_new_session=os.name != 'nt', creationflags=flags))
+        results = []
+        for args, proc in zip(commands, procs):
+            remaining = max(0.05, deadline - time.monotonic())
+            with proc:
+                try:
+                    out, _ = proc.communicate(timeout=remaining)
+                except (subprocess.TimeoutExpired, KeyboardInterrupt) as exc:
+                    kill_tree(proc)
+                    proc.communicate(timeout=5)
+                    if isinstance(exc, KeyboardInterrupt):
+                        raise
+                    raise ValueError('Command timed out: git')
+                results.append((proc.returncode, out))
+        return results
+    except BaseException:
+        for proc in procs:
+            if proc.poll() is None:
+                kill_tree(proc)
+            try:
+                proc.communicate(timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        raise
+
+
 def topology(cwd, state, event):
-    head = optional(cwd, 'rev-parse', '--verify', 'HEAD')
-    branch = optional(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD')
-    tracking = optional(cwd, 'rev-parse', '--symbolic-full-name', '@{upstream}')
+    batch = _git_batch(cwd, (
+        ('rev-parse', '--verify', 'HEAD^{commit}'),
+        ('symbolic-ref', '--quiet', '--short', 'HEAD'),
+        ('for-each-ref', '--format=%(objectname)%09%(refname)%09%(upstream)%09%(symref)', 'refs/heads', 'refs/remotes'),
+        ('remote',),
+        ('status', '--porcelain=v1', '-z', '--untracked-files=all'),
+        ('stash', 'list', '--format=%H'),
+        ('ls-files', '--stage', '-z'),
+        ('worktree', 'list', '--porcelain', '-z'),
+    ))
+    head = string(batch[0][1]) if batch[0][0] == 0 else None
+    branch = string(batch[1][1]) if batch[1][0] == 0 else None
+    for idx, action in ((2, 'for-each-ref'), (3, 'remote'), (4, 'status'), (5, 'stash'), (6, 'ls-files'), (7, 'worktree')):
+        if batch[idx][0] != 0:
+            raise ValueError(f'git exited {batch[idx][0]}: {action}')
+    refs, ref_oids, upstreams, symrefs = [], {}, {}, {}
+    for row in string(batch[2][1]).splitlines():
+        parts = row.split('\t')
+        oid, refname = parts[0], parts[1]
+        upstream = parts[2] if len(parts) > 2 else ''
+        symref = parts[3] if len(parts) > 3 else ''
+        refs.append(f'{oid}\t{refname}\t{upstream}')
+        ref_oids[refname] = oid
+        if upstream:
+            upstreams[refname] = upstream
+        if symref:
+            symrefs[refname] = symref
+    tracking = None
+    if branch:
+        candidate = upstreams.get(f'refs/heads/{branch}')
+        if candidate and candidate in ref_oids:
+            tracking = candidate
+        elif candidate:
+            tracking = optional(cwd, 'rev-parse', '--symbolic-full-name', '@{upstream}')
     counts = None
     merge_base = None
-    refs = string(git(cwd, 'for-each-ref', '--format=%(objectname)%09%(refname)%09%(upstream)',
-                      'refs/heads', 'refs/remotes')).splitlines()
     if tracking:
-        matches_head = head is not None and any(row.split('\t', 2)[:2] == [head, tracking] for row in refs)
-        if matches_head and optional(cwd, 'cat-file', '-t', head) == 'commit':
+        if head is not None and ref_oids.get(tracking) == head:
             counts, merge_base = (0, 0), head
         else:
-            counts = tuple(map(int, git(cwd, 'rev-list', '--left-right', '--count', 'HEAD...' + tracking).split()))
-            merge_base = optional(cwd, 'merge-base', 'HEAD', tracking)
-    remotes = string(git(cwd, 'remote')).splitlines()
+            ab_res, mb_res = _git_batch(cwd, (
+                ('rev-list', '--left-right', '--count', 'HEAD...' + tracking),
+                ('merge-base', 'HEAD', tracking),
+            ))
+            if ab_res[0] != 0:
+                raise ValueError(f'git exited {ab_res[0]}: rev-list')
+            counts = tuple(map(int, ab_res[1].split()))
+            merge_base = string(mb_res[1]) if mb_res[0] == 0 else None
+    remotes = string(batch[3][1]).splitlines()
     snapshots = mapping(state / 'fetch.json', {})
+    dirty_entries = len(batch[4][1].split(b'\0')[:-1])
+    stash_count = len(batch[5][1].splitlines())
+    submodules = (string(git(cwd, 'submodule', 'status', '--recursive')).splitlines()
+                  if any(entry.startswith(b'160000 ') for entry in batch[6][1].split(b'\0')) else [])
+    wt_blocks = batch[7][1].split(b'\0\0')
+    wt_list = [dict(field.decode('utf-8', errors='surrogateescape').partition(' ')[::2]
+                    for field in block.split(b'\0') if field) for block in wt_blocks if block]
     return {'event': event, 'head': head, 'branch': branch, 'tracking': tracking,
             'ahead_behind': counts, 'merge_base': merge_base,
-            'remotes': {name: {'default': optional(cwd, 'symbolic-ref', 'refs/remotes/' + name + '/HEAD'),
+            'remotes': {name: {'default': symrefs.get(f'refs/remotes/{name}/HEAD'),
                                'fetched': snapshots.get(name)} for name in remotes},
             'refs': refs,
-            'dirty_entries': len(status(cwd)), 'stash_count': len(git(cwd, 'stash', 'list', '--format=%H').splitlines()),
-            'submodules': submodule_status(cwd),
-            'worktrees': worktrees(cwd),
+            'dirty_entries': dirty_entries, 'stash_count': stash_count,
+            'submodules': submodules,
+            'worktrees': wt_list,
             'native_entrypoints': [name for name in ('Makefile', 'justfile', 'package.json', 'pyproject.toml',
                                                      'Cargo.toml', 'go.mod', 'CMakeLists.txt', 'tools/setup.py')
                                    if (cwd / name).is_file()],

@@ -148,7 +148,20 @@ def extract_block(text, start=START, end=END):
     return text[text.index(start):text.index(end) + len(end)]
 
 
+def _check_relative(root, rel, verified):
+    current = root
+    for part in Path(rel).parts:
+        current = current / part
+        if current not in verified:
+            if os.path.lexists(current) and link(current):
+                raise ValueError(f"Linked path requires an explicit migration or native real path: {current}")
+            verified.add(current)
+    return current
+
+
 def bundle(source):
+    check_path(source)
+    verified = {source}
     registry_dir = source / 'adaptive-skills-kit'
     entries = catalog(registry_dir)
     lock, payloads = core_snapshot(source, entries)
@@ -173,18 +186,18 @@ def bundle(source):
                 'engineering-workflow-kit/reports/validation-and-deployment.md',
                 'pr-authoring-kit/README.md', 'adaptive-skills-kit/skills-registry.json',
                 'adaptive-skills-kit/skills-lock.json', 'adaptive-skills-kit/skills reference.md']:
-        check_path(source / rel)
-        shared[rel] = (source / rel).read_bytes().replace(b'\r\n', b'\n')
+        path = _check_relative(source, rel, verified)
+        shared[rel] = path.read_bytes().replace(b'\r\n', b'\n')
     for rel in ('docs/diagrams/engineering-infrastructure.png', 'docs/diagrams/ei-eval-pilot.png'):
-        check_path(source / rel)
-        shared[rel] = (source / rel).read_bytes()
+        path = _check_relative(source, rel, verified)
+        shared[rel] = path.read_bytes()
     for rel in ('engineering-workflow-kit/tests', 'adaptive-skills-kit/tests'):
         for path, data in files(source / rel, portable=True).items():
             shared[f'{rel}/{path}'] = data
     return shared, skills
 
 
-def migration_signature(path, name, desired, pin=None):
+def migration_signature(path, name, desired, pin=None, desired_hash=None):
     check_path(path, include_leaf=False)
     target = os.readlink(path) if link(path) else None
     canonical = (path.parent / target).resolve(strict=True) if target is not None else path
@@ -199,7 +212,8 @@ def migration_signature(path, name, desired, pin=None):
     else:
         observed = files(canonical, portable=True, normalize=False)
         actual = fingerprint({rel: portable_bytes(Path(rel).suffix, data) for rel, data in observed.items()})
-        verified = actual == fingerprint(desired) or actual == pin
+        expected_hash = desired_hash if desired_hash is not None else fingerprint(desired)
+        verified = actual == expected_hash or actual == pin
     if not verified:
         return None
     return ['link', target] if target is not None else describe(observed)
@@ -228,13 +242,16 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
     adoption = adoption or {}
     if set(adoption).difference(str(parent / name) for parent in roots for name in CORE):
         raise ValueError('Adoption fingerprints must name exact selected CORE paths')
+    core_hashes = {}
     for name, payload in skills.items():
         desired = describe(payload)
+        core_hashes[name] = desired[1]
         for parent in roots:
             dest = parent / name
             expected = managed.get(name)
             adopting = expected is None and migrate and os.path.lexists(dest)
-            existing = migration_signature(dest, name, payload, adoption.get(str(dest))) if adopting else signature(dest)
+            existing = (migration_signature(dest, name, payload, adoption.get(str(dest)), core_hashes[name])
+                        if adopting else signature(dest))
             if (adopting and existing is None) or (not adopting and existing != expected):
                 raise ValueError(f'Unowned or drifted skill: {dest}')
             changes.append((dest, existing, payload))
@@ -249,7 +266,7 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
                 raise ValueError(f'Not a supported legacy CORE alias: {dest}')
             if not os.path.lexists(dest):
                 continue
-            existing = migration_signature(dest, dest.name, skills[dest.name])
+            existing = migration_signature(dest, dest.name, skills[dest.name], desired_hash=core_hashes[dest.name])
             if existing is None:
                 raise ValueError(f'Refusing to retire an unverified alias: {dest}')
             changes.append((dest, existing, None))

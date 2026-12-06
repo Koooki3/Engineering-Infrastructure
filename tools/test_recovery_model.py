@@ -389,6 +389,37 @@ class RecoveryModelTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "Rollback source was lost"):
             self.assert_protocol(operation, traces, activate_without_retaining_backup)
 
+    def test_atomic_no_clobber_preserves_uncoordinated_creation_at_vacant_move(self):
+        """Model external file creation right before a vacant=True move (activate / restore)."""
+        def move_vacant(state, source_field, atomic):
+            # Uncoordinated writer creates FOREIGN at the vacant target right before the move.
+            interleaved = replace(state, target=FOREIGN)
+            if atomic:
+                # OS-atomic no-clobber rejects the move and preserves FOREIGN and source intact.
+                return replace(interleaved, phase="refused")
+            # Negative control: non-atomic check-then-replace silently clobbers FOREIGN.
+            return replace(interleaved, target=getattr(interleaved, source_field),
+                           **{source_field: None}, phase="clobbered")
+
+        for name, target_phase, src_field in (
+            ("add", "activate", "staged"),
+            ("update", "activate", "staged"),
+            ("update", "restore target", "backup"),
+            ("delete", "restore target", "backup"),
+        ):
+            operation = OPERATIONS[name]
+            states = [s for s in explore(operation) if s.phase == target_phase]
+            self.assertTrue(states, (name, target_phase))
+            for state in states:
+                with self.subTest(operation=name, phase=target_phase, state=state):
+                    safe = move_vacant(state, src_field, atomic=True)
+                    self.assertEqual(safe.phase, "refused")
+                    self.assertEqual(safe.target, FOREIGN)
+                    self.assertEqual(getattr(safe, src_field), getattr(state, src_field))
+                    # Negative control: without atomic no-clobber, FOREIGN is overwritten.
+                    broken = move_vacant(state, src_field, atomic=False)
+                    self.assertNotEqual(broken.target, FOREIGN)
+
 
 class TransactionCompositionTests(unittest.TestCase):
     def assert_transaction_protocol(self, operations, traces, step=advance_transaction):

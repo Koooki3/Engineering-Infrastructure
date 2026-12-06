@@ -1,5 +1,7 @@
 """Native-user store and recoverable, drift-checked file transactions."""
 
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import re
 import shutil
 import stat
+import sys
 import tempfile
 import time
 import uuid
@@ -43,8 +46,9 @@ def portable_bytes(suffix, data):
     return data.replace(b'\r\n', b'\n') if suffix in {'.md', '.py', '.json'} else data
 
 
-def files(root, portable=False, *, normalize=True):
-    check_path(root)
+def files(root, portable=False, *, normalize=True, _checked=False):
+    if not _checked:
+        check_path(root)
     if not root.is_dir():
         raise ValueError(f"Expected directory: {root}")
     result = {}
@@ -66,7 +70,7 @@ def files(root, portable=False, *, normalize=True):
                 raise ValueError(f"Case-insensitive path collision: {path}")
             portable_names.add(folded)
         if stat.S_ISDIR(attrs.st_mode):
-            children = files(path, portable, normalize=normalize)
+            children = files(path, portable, normalize=normalize, _checked=True)
             result.update({f"{path.name}/{name}": content for name, content in children.items()})
         elif stat.S_ISREG(attrs.st_mode):
             if attrs.st_size > 8_000_000:
@@ -76,6 +80,42 @@ def files(root, portable=False, *, normalize=True):
         else:
             raise ValueError(f"Unsupported file: {path}")
     return result
+
+
+def _file_digest(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _tree_digests(root, prefix='', _checked=False):
+    if not _checked:
+        check_path(root)
+    if not root.is_dir():
+        raise ValueError(f"Expected directory: {root}")
+    hashes = {}
+    with os.scandir(root) as scan:
+        entries = list(scan)
+    for entry in entries:
+        name = entry.name
+        path = root / name
+        attrs = entry.stat(follow_symlinks=False)
+        if is_link(attrs):
+            raise ValueError(f"Unexpected link: {path}")
+        if name == "__pycache__" or name.endswith(".pyc"):
+            continue
+        rel = f"{prefix}{name}"
+        if stat.S_ISDIR(attrs.st_mode):
+            hashes.update(_tree_digests(path, f"{rel}/", _checked=True))
+        elif stat.S_ISREG(attrs.st_mode):
+            if attrs.st_size > 8_000_000:
+                raise ValueError(f"File exceeds size limit: {path}")
+            hashes[rel] = _file_digest(path)
+        else:
+            raise ValueError(f"Unsupported file: {path}")
+    return hashes
 
 
 def fingerprint(payload):
@@ -88,18 +128,75 @@ def signature(path):
     if link(path):
         return ["link", os.readlink(path)]
     if path.is_dir():
-        return ["tree", fingerprint(files(path))]
+        return ["tree", digest(encode(_tree_digests(path)))]
     if not path.is_file():
         raise ValueError(f"Unsupported target: {path}")
-    return ["file", digest(path.read_bytes())]
+    return ["file", _file_digest(path)]
+
+
+_RENAMEAT2 = None
+_OS_REPLACE = os.replace
+
+
+def _linux_renameat2():
+    global _RENAMEAT2
+    if _RENAMEAT2 is None:
+        if sys.platform.startswith('linux'):
+            try:
+                libc = ctypes.CDLL(None, use_errno=True)
+                fn = libc.renameat2
+                fn.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+                fn.restype = ctypes.c_int
+                _RENAMEAT2 = fn
+            except (AttributeError, OSError):
+                _RENAMEAT2 = False
+        else:
+            _RENAMEAT2 = False
+    return _RENAMEAT2
+
+
+def _move_vacant(source, destination):
+    if os.name == 'nt':
+        try:
+            os.rename(source, destination)
+            return
+        except FileExistsError:
+            raise ValueError(f'Transaction destination appeared unexpectedly: {destination}') from None
+    fn = _linux_renameat2()
+    if fn:
+        rc = fn(-100, os.fsencode(source), -100, os.fsencode(destination), 1)
+        if rc == 0:
+            return
+        err = ctypes.get_errno()
+        if err == errno.EEXIST:
+            raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
+        if err not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+            raise OSError(err, os.strerror(err), str(source), None, str(destination))
+    if not os.path.isdir(source):
+        try:
+            os.link(source, destination)
+        except FileExistsError:
+            raise ValueError(f'Transaction destination appeared unexpectedly: {destination}') from None
+        except OSError as exc:
+            if exc.errno not in (errno.EPERM, errno.EXDEV, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOSYS):
+                raise
+        else:
+            os.unlink(source)
+            return
+    if os.path.lexists(destination):
+        raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
+    os.replace(source, destination)
 
 
 def replace(source, destination, *, vacant=False):
     for delay in (0.04, 0.08, 0.16, 0.32, 0.64, None):
-        if vacant and os.path.lexists(destination):
-            raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
         try:
-            os.replace(source, destination)
+            if vacant and os.replace is _OS_REPLACE:
+                _move_vacant(source, destination)
+            else:
+                if vacant and os.path.lexists(destination):
+                    raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
+                os.replace(source, destination)
             return
         except OSError as exc:
             if delay is None or getattr(exc, 'winerror', None) not in {5, 32, 33}:

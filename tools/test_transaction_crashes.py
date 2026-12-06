@@ -286,6 +286,42 @@ class TransactionCrashTests(unittest.TestCase):
         self.assertTrue(parent.is_dir())
         self.assertEqual(list(parent.iterdir()), [])
 
+    def test_vacant_replace_refuses_to_clobber_existing_file_and_directory(self):
+        base = self.fixture()
+        src_file, dst_file = base / "staged.txt", base / "occupied.txt"
+        src_file.write_bytes(b"candidate")
+        dst_file.write_bytes(b"external edit")
+        with self.assertRaisesRegex(ValueError, "appeared unexpectedly"):
+            store.replace(src_file, dst_file, vacant=True)
+        self.assertEqual(dst_file.read_bytes(), b"external edit")
+        self.assertEqual(src_file.read_bytes(), b"candidate")
+
+        src_dir, dst_dir = base / "staged-dir", base / "occupied-dir"
+        src_dir.mkdir()
+        dst_dir.mkdir()
+        (src_dir / "a.txt").write_bytes(b"candidate")
+        (dst_dir / "a.txt").write_bytes(b"external dir")
+        with self.assertRaisesRegex(ValueError, "appeared unexpectedly"):
+            store.replace(src_dir, dst_dir, vacant=True)
+        self.assertEqual((dst_dir / "a.txt").read_bytes(), b"external dir")
+        self.assertEqual((src_dir / "a.txt").read_bytes(), b"candidate")
+
+    def test_uncoordinated_creation_before_activation_is_not_clobbered(self):
+        base = self.fixture()
+        root, target = base / "state", base / "new-target.txt"
+        move_vacant = store._move_vacant
+
+        def create_external_then_move(source, destination):
+            if Path(destination) == target:
+                target.write_bytes(b"external edit")
+            return move_vacant(source, destination)
+
+        with store.locked(root), patch.object(store, "_move_vacant", create_external_then_move):
+            with self.assertRaisesRegex(ValueError, "appeared unexpectedly|drift"):
+                store.transact(root, [(target, None, b"candidate")])
+        self.assertEqual(target.read_bytes(), b"external edit")
+        self.assertFalse(list((root / "history").glob("*.json")))
+
 
 if __name__ == "__main__":
     base = Path(sys.argv[1])
