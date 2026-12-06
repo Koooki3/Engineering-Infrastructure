@@ -90,13 +90,25 @@ def state_id(repo, exclude=(), _depth=0):
             add(kind, diff.stdout)
             dirty = True
 
-    untracked = git(root, "ls-files", "--others", "--exclude-standard", "-z")
-    if untracked is None or untracked.returncode != 0:
+    listing = git(root, "ls-files", "-t", "--stage", "--cached", "--others", "--exclude-standard", "-z")
+    if listing is None or listing.returncode != 0:
         return None
-    for raw in sorted(x for x in untracked.stdout.split(b"\0") if x):
+    untracked, gitlinks = [], []
+    for entry in listing.stdout.split(b"\0"):
+        if not entry:
+            continue
+        tag, payload = entry[:2], entry[2:]
+        if tag == b"? ":
+            untracked.append(payload)
+        elif tag not in (b"H ", b"M ", b"S "):
+            return None
+        elif payload.startswith(b"160000 "):
+            gitlinks.append(payload)
+    for raw in sorted(untracked):
         rel = os.fsdecode(raw)
         path = os.path.join(root, rel)
-        if _norm(path) in skip or ".ewk" in rel.replace("\\", "/").split("/"):
+        git_path = rel.replace("\\", "/") if os.name == "nt" else rel
+        if _norm(path) in skip or ".ewk" in git_path.split("/"):
             continue
         try:
             mode = os.lstat(path).st_mode
@@ -111,12 +123,7 @@ def state_id(repo, exclude=(), _depth=0):
             return None
         dirty = True
 
-    st = git(root, "ls-files", "--stage", "-z")
-    if st is None or st.returncode != 0:
-        return None
-    for ent in st.stdout.split(b"\0"):
-        if not ent.startswith(b"160000 "):
-            continue
+    for ent in gitlinks:
         metadata, raw = ent.split(b"\t", 1)
         _, oid, stage = metadata.split()
         sub = os.path.join(root, os.fsdecode(raw))

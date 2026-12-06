@@ -1,4 +1,5 @@
 """Tests for scripts/ewk.py. Real git repos in temp dirs; no network; no writes outside temp."""
+import hashlib
 import json
 import os
 import subprocess
@@ -103,6 +104,36 @@ class TestRunCheck(Repo):
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 0)
         self.write("new.txt", "x\n")
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 1)
+
+    def test_state_distinguishes_tagged_untracked_names_from_gitlinks(self):
+        git(self.repo, "update-index", "--skip-worktree", "a.txt")
+        name = "160000 notes [1].txt"
+        data = b"untracked data\n"
+        self.write(name, data, mode="wb")
+        self.assertEqual(self.run_ok("tagged-state").returncode, 0)
+        digest = hashlib.sha256(b"U")
+        for part in (os.fsencode(name), data):
+            digest.update(len(part).to_bytes(8, "big"))
+            digest.update(part)
+        expected = git(self.repo, "rev-parse", "HEAD").strip() + "+" + digest.hexdigest()[:12]
+        self.assertEqual(jload(self.ev)["records"][0]["state"], expected)
+        self.write(name, b"changed data\n", mode="wb")
+        result = ewk("check", "--evidence", self.ev, "--repo", self.repo)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("STALE", result.stdout)
+
+    @unittest.skipIf(os.name == "nt", "literal backslash in a POSIX filename")
+    def test_state_keeps_literal_backslashes_distinct_from_evidence_directory(self):
+        note = r"notes\.ewk\draft.txt"
+        self.write(note, "before\n")
+        self.assertEqual(self.run_ok("posix-name").returncode, 0)
+        self.write(".ewk/draft.txt", "local evidence\n")
+        args = ("check", "--evidence", self.ev, "--repo", self.repo, "--require", "posix-name")
+        self.assertEqual(ewk(*args).returncode, 0)
+        self.write(note, "after\n")
+        result = ewk(*args)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("STALE", result.stdout)
 
     def test_submodule_with_space_in_path_changes_state(self):
         sub = os.path.join(self.tmp.name, "subsrc")
