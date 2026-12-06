@@ -6,7 +6,8 @@ writer, atomic journal and target renames, and process interruption that
 preserves completed filesystem changes. Interruptions during staging or
 recursive cleanup are represented by the recoverable scratch states they leave.
 Scratch paths are private except for the explicitly injected drift tests.
-Drift is stable during each attempt. The composition assumes disjoint target
+The model injects a foreign target at the atomic move into holding, with drift
+otherwise stable during each attempt. The composition assumes disjoint target
 and scratch paths (no duplicates, aliases, or ancestor/descendant targets) and
 explores every ordered pair and triple of add/update/delete records. Power
 loss, filesystem durability, path validation, and errors that prevent eventual
@@ -49,6 +50,7 @@ class TargetImage:
     staged: Optional[str] = None
     backup: Optional[str] = None
     discarded: Optional[str] = None
+    held: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -57,15 +59,17 @@ class State(TargetImage):
     journal: Optional[str] = None
 
     def image(self):
-        return TargetImage(self.target, self.scratch, self.staged, self.backup, self.discarded)
+        return TargetImage(self.target, self.scratch, self.staged, self.backup, self.discarded, self.held)
 
 
 def recovery_admitted(operation, state):
     """Admit the before state or an undoable after/intermediate state."""
     if state.backup not in (None, operation.before):
         return False
+    if state.held is not None and (state.target is not None or state.held != operation.after):
+        return False
     if state.journal == HISTORY:
-        return state.target == operation.after and state.backup == operation.before
+        return state.held is None and state.target == operation.after and state.backup == operation.before
     if state.target == operation.before:
         return True
     return state.target in (None, operation.after) and state.backup == operation.before
@@ -108,21 +112,28 @@ def advance(operation, state):
     if phase == "validate recovery":
         if not recovery_admitted(operation, state):
             return replace(state, phase="refused")
-        if state.target == operation.before:
+        if state.held is not None:
+            next_phase = "verify held"
+        elif state.target == operation.before:
             next_phase = "clean scratch"
         elif state.target is None:
             next_phase = "restore target"
         elif state.scratch:
-            next_phase = "discard target"
+            next_phase = "hold target"
         else:
             next_phase = "recreate scratch"
         return replace(state, phase=next_phase)
     if phase == "recreate scratch":
-        return replace(state, scratch=True, phase="discard target")
-    if phase == "discard target":
-        assert state.discarded is None
+        return replace(state, scratch=True, phase="hold target")
+    if phase == "hold target":
+        assert state.held is None and state.discarded is None
+        return replace(state, target=None, held=state.target, phase="verify held")
+    if phase == "verify held":
+        assert state.held is not None
+        if state.held != operation.after:
+            return replace(state, target=state.held, held=None, phase="refused")
         next_phase = "clean scratch" if state.backup is None else "restore target"
-        return replace(state, target=None, discarded=state.target, phase=next_phase)
+        return replace(state, discarded=state.held, held=None, phase=next_phase)
     if phase == "restore target":
         assert state.target is None and state.backup == operation.before
         return replace(state, target=state.backup, backup=None, phase="clean scratch")
@@ -251,7 +262,7 @@ def transaction_successors(operations, state, step):
 
 
 def explore_transaction(operations, step=advance_transaction):
-    # Each target has at most 3 * 2 * 3 * 2 * 3 = 108 images, independently of
+    # Each target has at most 3 * 2 * 3 * 2 * 3 * 2 = 216 images, independently of
     # the finite common journal/controller states. A crash drops the controller
     # position, so the fixpoint includes indefinite retries without a depth cap.
     initial = Transaction(tuple(TargetImage(op.before) for op in operations))
@@ -265,7 +276,10 @@ class RecoveryModelTests(unittest.TestCase):
             self.assertNotEqual(state.phase, "refused", context)
             self.assertIn(state.target, (operation.before, operation.after, None), context)
             if not state.scratch:
-                self.assertEqual((state.staged, state.backup, state.discarded), (None,) * 3, context)
+                self.assertEqual((state.staged, state.backup, state.discarded, state.held), (None,) * 4, context)
+            if state.held is not None:
+                self.assertIsNone(state.target, context)
+                self.assertEqual(state.held, operation.after, context)
             if state.target != operation.before:
                 self.assertEqual(state.backup, operation.before, f"Rollback source was lost. {context}")
                 self.assertIsNotNone(state.journal, context)
@@ -321,12 +335,26 @@ class RecoveryModelTests(unittest.TestCase):
                     drifts["foreign backup"] = replace(state, backup=FOREIGN)
                 if state.backup is not None and state.target != operation.before:
                     drifts["missing needed backup"] = replace(state, backup=None)
+                if state.held is not None:
+                    drifts["foreign held target"] = replace(state, held=FOREIGN)
                 if state.journal == HISTORY:
                     drifts["target changed to before"] = replace(state, target=operation.before)
                 for kind, drift in drifts.items():
                     with self.subTest(operation=name, drift=kind, interrupted=state):
                         self.assertEqual(advance(operation, replace(drift, phase=phase)),
                                          replace(drift, phase="refused"))
+
+    def test_foreign_target_at_the_move_is_restored_or_retained_after_a_crash(self):
+        for name in ("add", "update"):
+            operation = OPERATIONS[name]
+            for state in explore(operation):
+                if state.phase != "hold target":
+                    continue
+                held = advance(operation, replace(state, target=FOREIGN))
+                self.assertEqual((held.target, held.held, held.journal), (None, FOREIGN, PENDING))
+                self.assertEqual(advance(operation, held), replace(held, target=FOREIGN, held=None, phase="refused"))
+                retry = replace(held, phase="validate recovery")
+                self.assertEqual(advance(operation, retry), replace(retry, phase="refused"))
 
     def test_false_transition_is_detected(self):
         operation = OPERATIONS["update"]

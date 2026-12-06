@@ -192,19 +192,27 @@ def read_journal(journal):
     return records
 
 
+def recovery_target(rec, dest, scratch):
+    check_path(dest, include_leaf=False)
+    check_path(scratch)
+    before, after = rec['before'], rec['after']
+    current, backup = signature(dest), signature(scratch / 'old')
+    held = signature(scratch / 'holding')
+    if backup is not None and backup != before:
+        raise ValueError(f"Rollback backup drift: {dest}")
+    if ((current != before and (current not in (after, None) or backup != before))
+            or (held is not None and (current is not None or held != after))):
+        raise ValueError(f"Rollback refused because target drifted: {dest}")
+    return current, held
+
+
 def validate_recovery(journal, check_all=False):
     records = read_journal(journal)
     for rec in reversed(records):
         dest, scratch = Path(rec['dest']), Path(rec['scratch'])
-        check_path(dest, include_leaf=False)
-        check_path(scratch)
-        before, after = rec['before'], rec['after']
-        current, backup = signature(dest), signature(scratch / 'old')
-        if backup is not None and backup != before:
-            raise ValueError(f"Rollback backup drift: {dest}")
-        if current != before and (current not in (after, None) or backup != before):
-            raise ValueError(f"Rollback refused because target drifted: {dest}")
-        if check_all and current != after:
+        current, held = recovery_target(rec, dest, scratch)
+        after = rec['after']
+        if check_all and (current != after or held is not None):
             raise ValueError(f"Rollback refused because target drifted: {dest}")
     return records
 
@@ -213,13 +221,20 @@ def recover(journal):
     records = validate_recovery(journal)
     for rec in reversed(records):
         dest, scratch = Path(rec['dest']), Path(rec['scratch'])
-        old, discarded = scratch / 'old', scratch / 'discarded'
-        if signature(dest) == rec['before']:
-            continue
-        if os.path.lexists(dest):
+        old, holding = scratch / 'old', scratch / 'holding'
+        current, held = recovery_target(rec, dest, scratch)
+        if current != rec['before'] and current is not None:
             scratch.mkdir(mode=0o700, exist_ok=True)
-            replace(dest, discarded, vacant=True)
-        if os.path.lexists(old):
+            replace(dest, holding, vacant=True)
+            held = signature(holding)
+            if held != rec['after']:
+                replace(holding, dest, vacant=True)
+                raise ValueError(f"Rollback refused because target drifted: {dest}")
+            current = None
+        if held is not None:
+            # Only verified replacement bytes can enter resumable scratch cleanup.
+            replace(holding, scratch / 'discarded', vacant=True)
+        if current != rec['before']:
             replace(old, dest, vacant=True)
     for rec in records:
         scratch = Path(rec['scratch'])

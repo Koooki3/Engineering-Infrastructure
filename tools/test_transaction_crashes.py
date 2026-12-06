@@ -23,8 +23,8 @@ BEFORE = (None, {"original.txt": b"original tree"}, b"original file\r\n")
 AFTER = (b"added file\n", {"changed.txt": b"changed tree", "nested/new.txt": b"new leaf"}, None)
 APPLY_STEPS = ("pending published", "add activated", "update saved", "update activated",
                "delete saved", "history published")
-ROLLBACK_STEPS = ("history moved to pending", "delete restored", "update discarded",
-                  "update restored", "add discarded")
+ROLLBACK_STEPS = ("history moved to pending", "delete restored", "update held", "update discarded",
+                  "update restored", "add held", "add discarded")
 
 
 def changes(base):
@@ -40,8 +40,10 @@ def rename_label(source, destination, root):
         return "history published"
     if destination.name == "old":
         return f"{source.name} saved"
+    if destination.name == "holding":
+        return f"{source.name} held"
     if destination.name == "discarded":
-        return f"{source.name} discarded"
+        return f"{NAMES[int(destination.parent.name.rsplit('-', 1)[1])]} discarded"
     if source.name == "old":
         return f"{destination.name} restored"
     return f"{destination.name} activated"
@@ -55,6 +57,8 @@ def crash_worker(base, operation, stop_after):
 
     def rename_then_maybe_exit(source, destination, **kwargs):
         nonlocal completed
+        if operation == "foreign rollback" and destination.name == "holding":
+            (source / "user-draft.txt").write_bytes(b"Independent draft.\n")
         rename(source, destination, **kwargs)
         completed += 1
         print(rename_label(Path(source), Path(destination), root), flush=True)
@@ -74,7 +78,7 @@ def crash_worker(base, operation, stop_after):
         elif operation == "stage":
             with patch.object(store, "stage", write_partial_tree_then_exit):
                 store.transact(root, changes(base))
-        elif operation == "rollback":
+        elif operation in {"rollback", "foreign rollback"}:
             journal, = (root / "history").glob("*.json")
             store.rollback(root, journal)
         elif operation == "recover":
@@ -186,6 +190,59 @@ class TransactionCrashTests(unittest.TestCase):
         acquired = subprocess.run(worker, capture_output=True, text=True, timeout=15)
         self.assertEqual(acquired.returncode, 0, acquired.stderr)
         self.assertEqual(acquired.stdout.strip(), "writer acquired")
+
+    def test_rollback_preserves_edits_after_validation_or_at_move(self):
+        for boundary in ("validation", "move"):
+            with self.subTest(boundary=boundary):
+                base = self.fixture()
+                root = base / "state"
+                target = base / "rules.md"
+                target.write_bytes(b"Original rules.\n")
+                deployed = b"Installed rules.\n"
+                edited = b"Concurrent edit.\n"
+                validate, rename = store.validate_recovery, store.replace
+
+                def edit_after_validation(path, check_all=False):
+                    records = validate(path, check_all)
+                    if boundary == "validation" and not check_all:
+                        store.atomic(target, edited)
+                    return records
+
+                def edit_before_move(source, destination, **kwargs):
+                    if boundary == "move" and source == target:
+                        store.atomic(target, edited)
+                    rename(source, destination, **kwargs)
+
+                with store.locked(root):
+                    txn = store.transact(root, [(target, store.signature(target), deployed)])
+                    with patch.object(store, "validate_recovery", edit_after_validation), \
+                            patch.object(store, "replace", edit_before_move):
+                        with self.assertRaisesRegex(ValueError, "Rollback refused because target drifted"):
+                            store.rollback(root, root / "history" / f"{txn}.json")
+                    self.assertEqual(target.read_bytes(), edited)
+                    self.assertTrue((root / "pending.json").is_file())
+                    with self.assertRaisesRegex(ValueError, "Rollback refused because target drifted"):
+                        store.recover(root / "pending.json")
+                    target.write_bytes(deployed)
+                    store.recover(root / "pending.json")
+                self.assertEqual(target.read_bytes(), b"Original rules.\n")
+                self.assertFalse((root / "pending.json").exists())
+                self.assertEqual(list(base.glob(".ei-*")), [])
+
+    def test_interrupted_rollback_retains_an_unverified_held_edit(self):
+        base = self.fixture()
+        root = base / "state"
+        with store.locked(root):
+            store.transact(root, changes(base))
+        self.run_crash(base, "foreign rollback", ROLLBACK_STEPS[:3], stop_after=3)
+        held, = base.glob(".ei-*-1/holding/user-draft.txt")
+        pending = root / "pending.json"
+        with store.locked(root):
+            with self.assertRaisesRegex(ValueError, "Rollback refused because target drifted"):
+                store.recover(pending)
+        self.assertEqual(held.read_bytes(), b"Independent draft.\n")
+        self.assertEqual(store.signature(held.parent.parent / "old"), store.describe(BEFORE[1]))
+        self.assertTrue(pending.is_file())
 
     def test_rollback_restores_targets_but_leaves_new_empty_parent(self):
         base = self.fixture()
