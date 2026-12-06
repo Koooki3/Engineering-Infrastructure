@@ -150,6 +150,39 @@ class TestRunCheck(Repo):
                         "--", PY, "-c", "pass"], capture_output=True)
         self.assertEqual(ewk("check", "--evidence", ev, "--repo", self.repo).returncode, 0)
 
+    def test_interrupted_evidence_write_preserves_last_commit_and_blocks_new_command(self):
+        ev = os.path.join(self.repo, "ev.json")
+        args = ("--evidence", ev, "--repo", self.repo)
+        self.assertEqual(ewk("run", *args, "--id", "first", "--", PY, "-c", "pass").returncode, 0)
+        original = jload(ev)
+        temporary = ev + ".tmp"
+        fragment = b'{"records": ['
+        crash = ("import os, runpy, sys\n"
+                 "ewk = runpy.run_path(sys.argv[1])\n"
+                 "def interrupt(data, stream, **kwargs):\n"
+                 "    stream.write(sys.argv[3]); stream.flush(); os._exit(71)\n"
+                 "ewk['json'].dump = interrupt\n"
+                 "ewk['append_evidence'](sys.argv[2], ewk['load_evidence'](sys.argv[2]), {'id': 'partial'})\n")
+        child = subprocess.run([PY, "-I", "-B", "-c", crash, EWK, ev, fragment.decode("ascii")],
+                               capture_output=True, timeout=15)
+        self.assertEqual(child.returncode, 71, child.stderr)
+        check = ewk("check", *args, "--require", "first")
+        self.assertEqual(check.returncode, 0, check.stdout + check.stderr)
+        marker = os.path.join(self.tmp.name, "ran")
+        run = ("run", *args, "--id", "second", "--", PY, "-c",
+               "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", marker)
+        result = ewk(*run)
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("evidence write", result.stderr)
+        self.assertFalse(os.path.exists(marker))
+        self.assertEqual(jload(ev), original)
+        with open(temporary, "rb") as source:
+            self.assertEqual(source.read(), fragment)
+        os.replace(temporary, os.path.join(self.tmp.name, "archived-fragment"))
+        self.assertEqual(ewk(*run).returncode, 0)
+        self.assertTrue(os.path.exists(marker))
+        self.assertEqual(ewk("check", *args, "--require", "first,second").returncode, 0)
+
     def test_forged_pass_without_exit_code_rejected(self):
         jdump(self.ev, {"records": [{"id": "x", "status": "PASS", "cmd": ["true"], "state": None}]})
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 1)

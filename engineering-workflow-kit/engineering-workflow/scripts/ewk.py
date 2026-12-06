@@ -231,8 +231,13 @@ def cmd_run(a):
     if any(r.get("id") == a.id for r in data["records"]):
         print(f"ewk run: id '{a.id}' already recorded; use a new id", file=sys.stderr)
         return 2
-    is_git = in_git_repo(repo)
-    before = state_id(repo, [ev_path])
+    evidence_temp = ev_path + ".tmp"
+    if os.path.lexists(evidence_temp):
+        print(f"ewk run: evidence write already in progress or interrupted: {evidence_temp}", file=sys.stderr)
+        return 2
+    evidence_paths = (ev_path, evidence_temp)
+    before = state_id(repo, evidence_paths)
+    is_git = before is not None or in_git_repo(repo)
     started = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     t0 = time.monotonic()
     note = a.note or ""
@@ -274,7 +279,7 @@ def cmd_run(a):
                 code, status = 124, "FAIL"
                 note = (note + " " if note else "") + f"timeout after {a.timeout}s; process tree killed"
             tail = out.decode("utf-8", "replace")[-TAIL_CHARS:]
-    after = state_id(repo, [ev_path])
+    after = state_id(repo, evidence_paths)
     if status == "PASS" and is_git and (before is None or after is None):
         status = "FAIL"
         note = (note + " " if note else "") + "git state could not be determined; refusing to record PASS"
@@ -330,7 +335,7 @@ def cmd_check(a):
         print("ewk check: evidence file does not exist", file=sys.stderr)
         return 2
     repo = os.path.abspath(a.repo)
-    cur = state_id(repo, [ev_path])
+    cur = state_id(repo, (ev_path, ev_path + ".tmp"))
     problems, seen = [], {}
     for r in data["records"]:
         if not isinstance(r, dict):
