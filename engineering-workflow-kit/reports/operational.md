@@ -2,7 +2,20 @@
 
 ## Current production baseline
 
-Windows and WSL deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`). Documentation commits can advance `main` while the verified production distribution stays in place.
+Windows and WSL deployed [`20ccd27`](https://github.com/Koooki3/Engineering-Infrastructure/commit/20ccd27b14b323eb2465a17158b2684928993981) from `main`. Both verified fingerprint `6265d180a6725cecd44535fd62fc7cf20dd9584e5b09a0c1b79437a356524ca4` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` (`d4c9a56`). Documentation commits can advance `main` while the verified production distribution stays in place.
+
+| Host | Adapters verified | Repeat plan | Production rollback preflight |
+| --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 6 of 6 targets |
+| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
+
+`store.py` now enforces strict fail-closed OS-atomic no-clobber moves (`os.rename` on Windows, `renameat2(RENAME_NOREPLACE)` on Linux) without falling back to `os.link + os.unlink` or `lexists + os.replace`, and shares `_ignored_entry` (`path.suffix == ".pyc"`) between `files()` and `_tree_digests()`. Because WSL 9p rejects `renameat2(RENAME_NOREPLACE)` with `EINVAL`, WSL migrated its active state directory onto native Linux ext4 (`~/.engineering-infrastructure`) while leaving the prior 9p archive intact; auto-discovery (`verify` without `--state`) and the installed CLI both report `integrity: OK` and `REPORT_ONLY`. Both hosts completed isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drills before production apply. Across `172` discovered test cases (`44` tools, `26` Adaptive Skills, `102` Engineering Workflow) with `-W error::ResourceWarning`, Windows passed `169` with `3` skips (`102` EWK: `99` passed, `3` skipped) and WSL passed `171` with `1` skip (`102` EWK: `101` passed, `1` skipped). Independent committed-object verification (`verify_candidate.py`, `OBSERVE`) reported zero guardrail findings and `REVIEW_REQUIRED` for the six updated control files. All four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47630357196)
+
+The 52-file shared runtime totals `740,760` logical bytes (`-255` bytes vs `d4c9a56`, `+7,037` bytes / `+0.96%` vs `b289270`). Windows `setup.py verify` re-checked at `300.4 ms [290.1, 607.9]` median across seven runs after unifying `_ignored_entry`. Formal checks in `tools/test_invariants.py` and `tools/test_recovery_model.py` distinguish L1 specification enumerations, L2 finite-state protocol models, mathematical/protocol counterexamples (including F28 dual-journal `link + unlink`), and L3 real-implementation controls. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
+
+## Prior production maintenance
+
+Windows and WSL previously deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`).
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- |
@@ -13,9 +26,7 @@ Both installed CLIs verified `integrity: OK` and `REPORT_ONLY`, and both hosts c
 
 Hot-path probing now batches read-only Git queries in `lifecycle.py` and `ewk.py`, streams file hashing in `store.py`, and caches ancestor checks in `global_setup.py`. On Windows (`n = 7` non-interleaved runs each, without pre-frozen Hillclimb retention thresholds), `lifecycle.py inspect --event resume` dropped from `710.4 ms [700.4, 737.7]` to `270.5 ms [255.1, 294.6]` (`-61.9%`), `setup.py verify` from `442.6 ms [379.4, 645.0]` to `308.0 ms [302.2, 316.6]` (`-30.4%`), and `ewk.py check` from `301.8 ms [289.9, 315.3]` to `234.6 ms [217.5, 244.5]` (`-22.3%`); zero-change `setup.py plan` shifted from `324.1 ms [302.6, 465.5]` to `303.1 ms [292.8, 308.6]` (`-6.5%`, overlapping ranges — not claimed as a steady improvement), and WSL wall-clock latency was not separately benchmarked. Source repository size at `d4c9a56` decreased by `221,692` bytes (`-15.85%`, `107 → 102` files, `1,398,420 → 1,176,728` bytes) after removing six unreferenced legacy PNGs and stripping an opaque alpha channel from `ei-eval-pilot.png`, while the 52-file shared runtime grew by `7,292` bytes (`733,723 → 741,015`, `+0.99%`) due to OS-atomic no-clobber and parallel probing code. Bounded formal models and explicit counterexamples live in `tools/test_invariants.py` and `tools/test_recovery_model.py`. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
 
-## Prior production maintenance
-
-Windows and WSL previously deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`.
+Windows and WSL earlier deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`.
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- |
