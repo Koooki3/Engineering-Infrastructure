@@ -172,6 +172,32 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual({file.name for file in (self.state / 'history').glob('*.json')}, history)
         self.assertFalse((self.state / 'pending.json').exists())
 
+    def test_apply_binds_rule_edits_to_the_bytes_it_inspected(self):
+        rules = self.home / '.codex/AGENTS.md'
+        rules.parent.mkdir()
+        original = b'Original user instruction.\n'
+        transient = b'Temporary editor buffer.\n'
+        rules.write_bytes(original)
+
+        def read_signature(path):
+            observed = store.signature(path)
+            if path == rules:
+                store.atomic(rules, transient)
+            return observed
+
+        patch_rules = global_setup.patch_rules
+
+        def restore_before_patching(raw, *args):
+            if raw == transient:
+                store.atomic(rules, original)
+            return patch_rules(raw, *args)
+
+        with patch.object(global_setup, 'signature', side_effect=read_signature), \
+                patch.object(global_setup, 'patch_rules', side_effect=restore_before_patching):
+            self.apply()
+        self.assertTrue(rules.read_bytes().startswith(original))
+        self.assertEqual(self.cli('verify')['integrity'], 'OK')
+
     def test_bundle_packages_the_same_core_bytes_it_validated(self):
         with patch.object(catalog, 'files', wraps=catalog.files) as captured:
             _, packaged = global_setup.bundle(SOURCE)

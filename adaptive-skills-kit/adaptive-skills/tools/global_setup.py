@@ -254,12 +254,14 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
         check_path(path)
         if path.name == 'AGENTS.md' and path.with_name('AGENTS.override.md').exists():
             raise ValueError(f'Global Codex override must be reconciled explicitly: {path.parent}')
-        old = signature(path)
-        raw = path.read_bytes() if old else b''
+        try:
+            raw = path.read_bytes()
+        except FileNotFoundError:
+            raw = None
         obsolete_line = next((obsolete_rules[agent] for agent in obsolete_rules if targets[agent][1] == path), None)
-        requested, docs[str(path)] = patch_rules(raw, runtime, previous['docs'][str(path)] if previous else None,
+        requested, docs[str(path)] = patch_rules(raw or b'', runtime, previous['docs'][str(path)] if previous else None,
                                                 migrate, obsolete_line)
-        changes.append((path, old, requested))
+        changes.append((path, describe(raw), requested))
     state = {'schema': 1, 'revision': revision, 'adapters': paths, 'managed': managed,
              'promoted': previous.get('promoted', {}) if previous else {}, 'docs': docs}
     changes.append((state_path, describe(state_bytes), encode(state)))
