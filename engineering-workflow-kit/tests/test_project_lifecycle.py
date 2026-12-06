@@ -285,6 +285,10 @@ class ProjectLifecycle(unittest.TestCase):
     def test_released_owned_cleanup_archives_and_leaves_stash(self):
         self.prepare('clean')
         tree = self.root / 'clean'
+        unrelated = self.root / 'unmanaged'
+        self.git('worktree', 'add', '--detach', str(unrelated), self.base)
+        marker = unrelated / 'user.txt'
+        marker.write_bytes(b'unrelated work in progress')
         self.write('scratch', 'stash stays')
         self.git('stash', 'push', '--include-untracked')
         self.cli('cleanup', 'clean', '--apply', blocked=True)
@@ -299,6 +303,7 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertFalse(tree.exists())
         self.assertEqual(self.git('rev-parse', result['archive']), self.base)
         self.assertEqual(self.cli('inspect')['stash_count'], 1)
+        self.assertEqual(marker.read_bytes(), b'unrelated work in progress')
         self.assertFalse(self.cli('cleanup', 'clean', '--released', '--apply')['applied'])
 
     def test_checkpoint_and_knowledge_stay_local(self):
