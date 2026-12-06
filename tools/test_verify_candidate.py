@@ -1,10 +1,13 @@
 """Committed-object verifier controls, using only isolated local Git fixtures."""
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+
+from verify_candidate import read_blobs
 
 
 CONTROLLER = Path(__file__).resolve().with_name("verify_candidate.py")
@@ -112,3 +115,23 @@ class TrustedCandidate(unittest.TestCase):
         report = self.verify(candidate, "REVIEW_REQUIRED")
         self.assertEqual(set(report["controls"]), set(paths))
         self.assertFalse(report["findings"])
+
+    def test_batch_preserves_binary_blob_bytes_and_deleted_controls(self):
+        data = b"\x00blob bytes\r\nnext line\xff"
+        paths = ("engineering-workflow-kit/tests/fixture A.bin", "engineering-workflow-kit/tests/fixture B.bin")
+        for name in paths:
+            path = self.source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
+        empty = "engineering-workflow-kit/tests/empty.bin"
+        (self.source / empty).touch()
+        (self.source / CHECKER).unlink()
+        report = self.verify(self.commit("binary and removed control fixtures"), "REVIEW_REQUIRED")
+        expected = dict.fromkeys(paths, hashlib.sha256(data).hexdigest())
+        self.assertEqual(report["controls"], {**expected, empty: hashlib.sha256(b"").hexdigest(), CHECKER: None})
+
+    def test_incomplete_batch_response_is_rejected(self):
+        oid = b"a" * 40
+        for output in (oid + b" missing\n", oid + b" blob 4\nabc", oid + b" blob 1\na\nextra"):
+            with self.subTest(output=output), self.assertRaises(ValueError):
+                read_blobs(lambda *args, **kwargs: output, [oid])

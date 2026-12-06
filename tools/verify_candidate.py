@@ -37,6 +37,32 @@ def sha256(value):
     return hashlib.sha256(value).hexdigest()
 
 
+def read_blobs(git, ids):
+    ids = tuple(dict.fromkeys(ids))
+    if not ids:
+        return {}
+    raw = git("cat-file", "--batch", input=b"\n".join(ids) + b"\n")
+    data = memoryview(raw)
+    blobs = {}
+    cursor = 0
+    for oid in ids:
+        header_end = raw.find(b"\n", cursor)
+        if header_end < 0:
+            raise ValueError("Incomplete batched blob header")
+        header = raw[cursor:header_end].split()
+        if len(header) != 3 or header[:2] != [oid, b"blob"] or not header[2].isdigit():
+            raise ValueError("Unable to verify batched blob header")
+        start = header_end + 1
+        end = start + int(header[2])
+        if raw[end:end + 1] != b"\n":
+            raise ValueError("Invalid batched blob boundary")
+        blobs[oid] = data[start:end]
+        cursor = end + 1
+    if cursor != len(raw):
+        raise ValueError("Unexpected batched blob data")
+    return blobs
+
+
 def verify(args):
     from ewk import guard_findings
 
@@ -46,9 +72,10 @@ def verify(args):
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_NO_LAZY_FETCH="1",
                GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0")
 
-    def git(*argv):
+    def git(*argv, input=None):
         proc = subprocess.run(["git", "--no-replace-objects", "-C", str(args.repo), *argv],
-                              env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+                              env=env, input=input, stdin=subprocess.DEVNULL if input is None else None,
+                              capture_output=True, timeout=60)
         if proc.returncode:
             raise ValueError(f"Unable to verify committed objects using git {argv[0]}")
         return proc.stdout
@@ -85,7 +112,7 @@ def verify(args):
         elif in_hunk and line.startswith("+"):
             added.append(line[1:])
 
-    blobs = {}
+    blob_ids = {}
     if files:
         for entry in git("ls-tree", "-rz", args.candidate).split(b"\0"):
             if not entry:
@@ -94,8 +121,15 @@ def verify(args):
             _, kind, oid = metadata.split()
             path = os.fsdecode(name)
             if kind == b"blob" and path in files:
-                blobs[path] = git("cat-file", "blob", oid.decode("ascii"))
-    findings = guard_findings(files, added, protected, local_re, blobs.get)
+                blob_ids[path] = oid
+    by_id = read_blobs(git, blob_ids.values())
+    blobs = {path: by_id[oid] for path, oid in blob_ids.items()}
+
+    def read_blob(path):
+        view = blobs.get(path)
+        return None if view is None else view.tobytes()
+
+    findings = guard_findings(files, added, protected, local_re, read_blob)
     controls = {
         path: sha256(blobs[path]) if path in blobs else None
         for path in sorted(files)
