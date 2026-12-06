@@ -433,6 +433,7 @@ def revert(cwd, state, pending):
         execute(contract, 'install', cwd, stable)
     observed = probe(contract, cwd, stable)
     if stable is not None:
+        verify_stored_artifact(state, stable)
         save(state / 'stable.json', {**stable, 'observed': observed})
     elif (state / 'stable.json').exists():
         (state / 'stable.json').unlink()
@@ -532,6 +533,35 @@ def verify_stored_artifact(state, receipt):
         raise ValueError('Verified recovery artifact drift')
 
 
+def same_receipt(left, right):
+    return (isinstance(left, dict) and isinstance(right, dict)
+            and dict(left, observed=None) == dict(right, observed=None))
+
+
+def recover(state):
+    path = state / 'pending.json'
+    pending = mapping(path)
+    if not pending:
+        return {'pending': False}
+    cwd = Path(pending['cwd'])
+    target_field = {'deploy': 'candidate', 'rollback': 'stable'}.get(pending.get('operation'))
+    observed = None
+    if target_field:
+        try:
+            published = mapping(state / 'stable.json')
+            if (same_receipt(published, pending[target_field])
+                    and published['contract_signature'] == contract_signature(pending['contract'])
+                    and same_receipt(published, mapping(version_record(state, published)))):
+                verify_stored_artifact(state, published)
+                observed = probe(pending['contract'], cwd, published)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            pass  # Fall back to the journal's verified recovery target.
+    if observed is None:
+        return revert(cwd, state, pending)
+    path.unlink()
+    return observed
+
+
 def rollback(cwd, state):
     pending_path = state / 'pending.json'
     if pending_path.exists():
@@ -545,7 +575,8 @@ def rollback(cwd, state):
             receipt['contract_signature'] != contract_signature(contract) for receipt in (current, previous)):
         raise ValueError('Previous deployment contract is unavailable or changed')
     probe(contract, cwd, current)
-    pending = {'schema': 1, 'stable': previous, 'candidate': current, 'contract': contract, 'cwd': str(cwd)}
+    pending = {'schema': 1, 'operation': 'rollback', 'stable': previous, 'candidate': current,
+               'contract': contract, 'cwd': str(cwd)}
     save(pending_path, pending)
     return revert(cwd, state, pending)
 
@@ -600,7 +631,8 @@ def deploy(cwd, state, task):
                'record_id': uuid.uuid4().hex, 'build_inputs': inputs, 'build_check': check,
                'previous': {key: stable[key] for key in ('sha', 'sha256', 'record_id') if key in stable}
                if stable else None}
-    save(pending_path, {'schema': 1, 'stable': stable, 'candidate': receipt, 'contract': contract, 'cwd': str(tree)})
+    save(pending_path, {'schema': 1, 'operation': 'deploy', 'stable': stable, 'candidate': receipt,
+                        'contract': contract, 'cwd': str(tree)})
     try:
         execute(contract, 'install', tree, receipt)
         observed = probe(contract, tree, receipt)
@@ -943,8 +975,7 @@ def main(argv=None):
                     result = (deploy(cwd, state, task) if args.op == 'deploy'
                               else cleanup(cwd, state, task, name, args.released, args.apply))
                 elif args.op == 'recover':
-                    pending = mapping(state / 'pending.json')
-                    result = revert(Path(pending['cwd']), state, pending) if pending else {'pending': False}
+                    result = recover(state)
                 elif args.op == 'rollback':
                     result = rollback(cwd, state)
                 else:

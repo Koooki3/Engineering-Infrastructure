@@ -22,7 +22,11 @@ elif op == 'test':
     assert not (root / 'fail-test').exists()
     assert json.loads(Path('artifact.json').read_text())['instance'] == 'fixture-cli'
 elif op == 'install':
-    installed.write_bytes(Path(os.environ['EWK_DEPLOY_ARTIFACT']).read_bytes())
+    artifact = Path(os.environ['EWK_DEPLOY_ARTIFACT'])
+    installed.write_bytes(artifact.read_bytes())
+    if (root / 'consume-rollback-artifact').exists():
+        (root / 'consume-rollback-artifact').unlink()
+        artifact.write_bytes(b'changed after install')
     if (root / 'fail-install-once').exists():
         (root / 'fail-install-once').unlink()
         sys.exit(3)
@@ -183,6 +187,91 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertEqual(self.cli('rollback')['sha'], good['sha'])
         (self.root / 'installed.json').write_text('{}')
         self.cli('runtime', blocked=True)
+
+    def interrupt_publication(self, argv, point):
+        script = """import os, runpy, sys
+from pathlib import Path
+cli, repo, point, *argv = sys.argv[1:]
+sys.path.insert(0, str(Path(cli).parent))
+entry = runpy.run_path(cli)['main']
+namespace = entry.__globals__
+save = namespace['save']
+def interrupted_save(path, data):
+    save(path, data)
+    if (point == 'stable' and path.name == 'stable.json') or (point == 'version' and path.parent.name == 'versions'):
+        os._exit(71)
+namespace['save'] = interrupted_save
+sys.exit(entry(['--repo', repo, *argv]))
+"""
+        result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(CLI), str(self.repo), point, *argv],
+                                capture_output=True, timeout=60)
+        self.assertEqual(result.returncode, 71, result.stdout + result.stderr)
+
+    def test_recover_distinguishes_staged_version_from_published_runtime(self):
+        self.setup_contract()
+        self.prepare('first')
+        old = self.cli('deploy', 'first')
+        self.write('next', 'next version')
+        next_sha = self.add('next version')
+        self.prepare('staged')
+        self.interrupt_publication(['deploy', 'staged'], 'version')
+        self.assertEqual(self.cli('recover')['sha'], old['sha'])
+        self.prepare('published')
+        self.interrupt_publication(['deploy', 'published'], 'stable')
+        guard = self.root / 'fail-install-once'
+        guard.touch()
+        self.assertEqual(self.cli('recover')['sha'], next_sha)
+        self.assertTrue(guard.exists())
+        self.assertEqual(self.cli('runtime')['sha'], next_sha)
+        self.assertFalse((self.state / 'pending.json').exists())
+        guard.unlink()
+        self.write('third', 'third version')
+        self.add('third version')
+        for drift in ('runtime', 'archive'):
+            with self.subTest(drift=drift):
+                self.prepare(drift)
+                self.interrupt_publication(['deploy', drift], 'stable')
+                if drift == 'runtime':
+                    (self.root / 'installed.json').write_text('{}', encoding='utf-8')
+                else:
+                    published = json.loads((self.state / 'stable.json').read_bytes())
+                    (self.state / 'versions' / (published['record_id'] + '.json')).unlink()
+                self.assertEqual(self.cli('recover')['sha'], next_sha)
+                self.assertEqual(self.cli('runtime')['sha'], next_sha)
+
+    def test_recover_finishes_published_rollback_without_reinstalling(self):
+        self.setup_contract()
+        self.prepare('first')
+        old = self.cli('deploy', 'first')
+        self.write('next', 'next version')
+        self.add('next version')
+        self.prepare('second')
+        self.cli('deploy', 'second')
+        self.interrupt_publication(['rollback'], 'stable')
+        guard = self.root / 'fail-install-once'
+        guard.touch()
+        self.assertEqual(self.cli('recover')['sha'], old['sha'])
+        self.assertTrue(guard.exists())
+        self.assertEqual(self.cli('runtime')['sha'], old['sha'])
+        self.assertFalse((self.state / 'pending.json').exists())
+
+    def test_rollback_checks_recovery_artifact_after_install(self):
+        self.setup_contract()
+        self.prepare('first')
+        old = self.cli('deploy', 'first')
+        artifact = Path(old['artifact'])
+        retained = artifact.read_bytes()
+        self.write('next', 'next version')
+        self.add('next version')
+        self.prepare('second')
+        latest = self.cli('deploy', 'second')
+        (self.root / 'consume-rollback-artifact').touch()
+        self.assertIn('Verified recovery artifact drift', self.cli('rollback', blocked=True))
+        self.assertTrue((self.state / 'pending.json').exists())
+        self.assertEqual(json.loads((self.state / 'stable.json').read_bytes())['sha'], latest['sha'])
+        artifact.write_bytes(retained)
+        self.assertEqual(self.cli('recover')['sha'], old['sha'])
+        self.assertFalse((self.state / 'pending.json').exists())
 
     def test_same_commit_reconciles_pins_and_revalidates_changed_adapter(self):
         self.setup_contract()
