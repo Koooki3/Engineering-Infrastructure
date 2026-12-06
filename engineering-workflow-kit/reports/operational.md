@@ -2,7 +2,20 @@
 
 ## Current production baseline
 
-Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`. Report-only commits can advance `main` without changing the runtime fingerprint.
+Windows and WSL deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`. Documentation commits can advance `main` while the verified production distribution stays in place.
+
+| Host | Adapters verified | Repeat plan | Production rollback preflight |
+| --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 6 of 6 targets |
+| WSL | Antigravity, Claude Code, Codex | Zero changes | 5 of 5 targets |
+
+Windows and WSL Codex discovered all three CORE Skills in a blank workspace and in the EI checkout. The other adapters passed installation integrity checks. Both hosts also completed an actual rollback in an isolated installation and restored the earlier runtime and user rule bytes. All 25 Adaptive Skills tests passed on each host, and all four CI jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47620647288)
+
+Planning now reads the deployment record and the existing Codex rules once each in the isolated I/O probe. Tests cover a concurrent edit after the deployment record is read and a rules file that briefly changes and then returns to its original bytes. Nine paired zero-change plan runs per host found timing differences within the noise measured by same-version runs. The 52-file runtime totals 730,580 logical bytes, up 2,552 from the preceding distribution. [Correctness and I/O evidence](../../docs/governance/requirements-eval-ledger.md)
+
+## Prior production maintenance
+
+Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`.
 
 | Host | Existing adapters updated | Integrity | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- | --- |
