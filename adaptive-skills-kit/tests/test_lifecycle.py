@@ -146,6 +146,32 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual({p.stem for p in (self.state / 'history').glob('*.json')}, {first})
         self.assertFalse((self.state / 'pending.json').exists())
 
+    def test_apply_does_not_overwrite_state_edited_after_it_was_read(self):
+        self.apply()
+        self.write_candidate('Reviewed fixture.\n')
+        receipt = self.stage()
+        self.approve(receipt)
+        self.cli('activate', 'local-test', receipt['sha256'])
+        state = self.state / 'deployment.json'
+        changed = store.read_json(state)
+        changed['promoted']['local-test']['capabilities'] = ['external update']
+        updated = store.encode(changed)
+        history = {file.name for file in (self.state / 'history').glob('*.json')}
+        snapshot = global_setup.read_state_snapshot
+
+        def edit_after_snapshot(path):
+            observed = snapshot(path)
+            if path == state and path.read_bytes() != updated:
+                store.atomic(state, updated)
+            return observed
+
+        with patch.object(global_setup, 'read_state_snapshot', side_effect=edit_after_snapshot):
+            result = self.cli('apply', '--agents', 'codex', 'claude', 'opencode', 'antigravity', code=1)
+        self.assertIn('Target changed since planning', result)
+        self.assertEqual(state.read_bytes(), updated)
+        self.assertEqual({file.name for file in (self.state / 'history').glob('*.json')}, history)
+        self.assertFalse((self.state / 'pending.json').exists())
+
     def test_bundle_packages_the_same_core_bytes_it_validated(self):
         with patch.object(catalog, 'files', wraps=catalog.files) as captured:
             _, packaged = global_setup.bundle(SOURCE)

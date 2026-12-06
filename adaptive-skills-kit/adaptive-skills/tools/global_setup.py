@@ -1,5 +1,6 @@
 """Global deployment across native agent discovery directories."""
 
+import json
 import os
 from pathlib import Path
 
@@ -48,10 +49,16 @@ def state_at(root):
 
 
 def read_state(path):
+    return read_state_snapshot(path)[0]
+
+
+def read_state_snapshot(path):
     check_path(path)
-    if not path.exists():
-        return None
-    result = read_json(path)
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None, None
+    result = json.loads(raw)
     if not isinstance(result, dict) or type(result.get('schema')) is not int or result['schema'] != 1:
         raise ValueError('Unsupported deployment state')
     adapters = result.get('adapters')
@@ -85,7 +92,7 @@ def read_state(path):
         valid_blocks = False
     if actual_docs != expected_docs or not valid_blocks:
         raise ValueError('Unsupported deployment state')
-    return result
+    return result, raw
 
 
 def block(runtime):
@@ -194,7 +201,8 @@ def migratable(path, name, desired, pin=None):
 def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), obsolete_rules=None, adoption=None):
     runtime = root / 'runtime'
     shared, skills = bundle(source)
-    previous = state_at(root)
+    state_path = root / 'deployment.json'
+    previous, state_bytes = read_state_snapshot(state_path)
     revision = fingerprint(shared)
     targets = selected_adapters(home, agent_names)
     for parent, doc in targets.values():
@@ -254,8 +262,7 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
         changes.append((path, old, requested))
     state = {'schema': 1, 'revision': revision, 'adapters': paths, 'managed': managed,
              'promoted': previous.get('promoted', {}) if previous else {}, 'docs': docs}
-    state_path = root / 'deployment.json'
-    changes.append((state_path, signature(state_path), encode(state)))
+    changes.append((state_path, describe(state_bytes), encode(state)))
     return state, changes
 
 
