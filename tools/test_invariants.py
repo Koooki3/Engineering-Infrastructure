@@ -1,21 +1,34 @@
-"""Formal finite-state invariant proofs, negative controls, and counterexamples.
+"""Bounded invariant checks, protocol models, counterexamples, and real-impl controls.
 
-Covers EI's non-store state machines and specification invariants alongside
-tools/test_recovery_model.py:
-  - Authorization, route scope, disjoint write ownership, and pause safety (I01-I05)
-  - Evidence acceptance and two-writer monotonic append_evidence BFS (I06, I07, I17)
-  - Worktree archival/cleanup admissibility and crash-recovery BFS (I14, I15)
-  - Deployment publication/rollback crash-recovery BFS (I16)
-  - Explicit mathematical & protocol counterexamples (I07 ABA, 48-bit hash suffix, I11 double-read)
-
-Assumptions and model bounds are stated on each test class. Every BFS model
-includes a negative control proving a dropped guard violates the invariant.
+Explicit verification layers (do NOT conflate across layers):
+  - L1 Spec Formula Enumeration: checks internal consistency of abstract admission/scope
+    formulas (I01-I05, I06 formula, I14 formula). Does NOT prove runtime or LLM compliance.
+  - L2 Finite-State Protocol Model (BFS): explores bounded state machines with crash
+    interleavings and negative controls (I15 worktree archive, I16 deploy recovery, I17
+    two-writer append_evidence). Holds only under stated atomicity/locking assumptions.
+  - Math / Protocol Counterexamples: explicit witnesses for known non-invariants (I07 ABA,
+    48-bit hash suffix pigeonhole non-injectivity, I11 double-read snapshot drift).
+  - L3 Real Implementation Checks: invokes actual EI modules (`ewk.py`, `store.py`) to
+    verify implementation-level enforcement and negative controls (F27 `.pyc`, I06 `ewk check`).
 """
 
 from collections import deque
+import contextlib
 from dataclasses import dataclass, replace
+import io
 from itertools import product
+import json
+from pathlib import Path
+import sys
+import tempfile
 import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "engineering-workflow-kit" / "engineering-workflow" / "scripts"))
+sys.path.insert(0, str(REPO_ROOT / "adaptive-skills-kit" / "adaptive-skills" / "tools"))
+
+import ewk
+import store
 
 
 def bfs(initial, edges):
@@ -31,7 +44,11 @@ def bfs(initial, edges):
 
 
 class AuthorizationAndScopeInvariantTests(unittest.TestCase):
-    """Exhaustive finite-domain verification of I01-I05 (6,400 + 98 + 64 states)."""
+    """[L1 Spec Formula Enumeration] Internal consistency of I01-I05 (6,400 + 98 + 64 states).
+
+    Source mapping: None (specification-level policy matrix; no runtime policy engine in EI
+    enforces these route letters). Does NOT prove agent/LLM adherence at runtime.
+    """
 
     OPS = {
         "A": ("global",), "B": (), "C": ("local", "deploy"), "D": (),
@@ -133,7 +150,12 @@ def append_edges(state, *, recheck=True):
 
 
 class EvidenceAcceptanceAndAppendModelTests(unittest.TestCase):
-    """Exhaustive verification of I06 (acceptance) and I17 (append_evidence monotonicity)."""
+    """[L1 Formula + L2 BFS] I06 acceptance formula (6,912 states) and I17 append_evidence BFS.
+
+    Source mapping: `ewk.py:cmd_check` (L3 tested in RealImplementationInvariantTests) and
+    `ewk.py:append_evidence` (two-writer BFS assumes atomic `os.replace` and exclusive O_CREAT|O_EXCL `.tmp`).
+    Failure boundary: external direct edits bypassing `append_evidence`, file aliases, power loss.
+    """
 
     def test_acceptance_never_passes_on_empty_stale_untrusted_or_non_pass(self):
         statuses = ("PASS", "FAIL", "BLOCKED", "NOT_RUN", "NOT_APPLICABLE", "PENDING")
@@ -214,7 +236,11 @@ def cleanup_edges(state, *, check_reachable=True):
 
 
 class WorktreeCleanupAndArchiveModelTests(unittest.TestCase):
-    """Exhaustive admissibility (I14) and crash-recovery BFS (I15) for worktree cleanup."""
+    """[L1 Formula + L2 BFS] I14 cleanup admissibility (256 states) and I15 archive recovery BFS.
+
+    Source mapping: `lifecycle.py` worktree archival/cleanup (`test_project_lifecycle.py` covers L3).
+    Assumptions: locked EI writer, no external mutation after release; Git half-removal blocks cleanly.
+    """
 
     def test_cleanup_admissibility_requires_all_eight_guards(self):
         count = 0
@@ -274,7 +300,11 @@ def deploy_recovery_edges(state, *, check_probe=True):
 
 
 class DeploymentPublicationRecoveryModelTests(unittest.TestCase):
-    """Verify I16: published deployment recovery clears pending journal iff runtime & snapshot verified."""
+    """[L2 BFS] Verify I16: published deployment recovery clears journal iff runtime & snapshot verified.
+
+    Source mapping: `lifecycle.py` deployment recovery (`test_project_lifecycle.py` covers L3).
+    Assumptions: locked writer, atomic receipt replacement; power loss/media corruption out of scope.
+    """
 
     def test_recovery_clears_journal_only_when_stable_archive_contract_snapshot_and_probe_match(self):
         for archive_ok, contract_ok, snapshot_ok, probe_ok in product((False, True), repeat=4):
@@ -294,7 +324,7 @@ class DeploymentPublicationRecoveryModelTests(unittest.TestCase):
 
 
 class ExplicitCounterexampleTests(unittest.TestCase):
-    """Formalize known mathematical and architectural counterexamples (I07, I11)."""
+    """[Math / Protocol Counterexamples] Explicit witnesses for known non-invariants (I07, I11)."""
 
     def test_aba_endpoint_equality_and_48bit_hash_pigeonhole_counterexamples(self):
         # I07: Endpoint observation cannot distinguish A->B->A from A->A->A.
@@ -313,6 +343,61 @@ class ExplicitCounterexampleTests(unittest.TestCase):
         # Commit checks current == expected_sig (B == B -> True!) and overwrites B with plan derived from A.
         self.assertEqual(disk["content"], expected_sig)
         self.assertNotEqual(planned_from, disk["content"])
+
+
+class RealImplementationInvariantTests(unittest.TestCase):
+    """[L3 Real Implementation Checks] Direct execution of production EI modules with negative controls.
+
+    Source mapping:
+      - `ewk.py:cmd_check` (I06: real evidence acceptance rejects empty, non-PASS, bad exit_code, stale state)
+      - `store.py:signature` / `store.py:files` / `store.py:_ignored_entry` (F27: exact filter equivalence)
+    """
+
+    def test_real_ewk_check_rejects_empty_non_pass_bad_exit_code_and_stale_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            ev = root / "evidence.json"
+
+            def run_check(records, *, require="t1"):
+                ev.write_text(json.dumps({"records": records}), encoding="utf-8")
+                buf = io.StringIO()
+                with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+                    return ewk.main(["check", "--evidence", str(ev), "--repo", str(root),
+                                     "--require", require, "--allow-unbound"])
+
+            # Valid unbound PASS succeeds (positive control).
+            valid = {"id": "t1", "cmd": ["python", "-V"], "exit_code": 0, "status": "PASS", "state": None}
+            self.assertEqual(run_check([valid]), 0)
+            # Empty records must fail.
+            self.assertNotEqual(run_check([]), 0)
+            # Every non-PASS status must fail even if exit_code == 0.
+            for bad_status in ("FAIL", "BLOCKED", "NOT_RUN", "NOT_APPLICABLE", "PENDING"):
+                with self.subTest(bad_status=bad_status):
+                    self.assertNotEqual(run_check([{**valid, "status": bad_status}]), 0)
+            # Malformed exit_code (bool/str/non-zero) with PASS status must fail.
+            for bad_code in (1, True, "0", None):
+                with self.subTest(bad_code=bad_code):
+                    self.assertNotEqual(run_check([{**valid, "exit_code": bad_code}]), 0)
+            # Stale state mismatch (non-null state in non-git dir where current state is None) must fail.
+            self.assertNotEqual(run_check([{**valid, "state": "deadbeef+000000000000"}]), 0)
+
+    def test_real_store_streaming_filter_matches_files_and_catches_endswith_bug(self):
+        with tempfile.TemporaryDirectory() as td:
+            tree = Path(td)
+            (tree / ".pyc").write_bytes(b"dotfile-a")
+            (tree / "mod.pyc").write_bytes(b"bytecode")
+            # Negative control: naive name.endswith('.pyc') disagrees with Path.suffix == '.pyc' on '.pyc'.
+            self.assertTrue(".pyc".endswith(".pyc"))
+            self.assertEqual(Path(".pyc").suffix, "")
+            self.assertFalse(store._ignored_entry(tree / ".pyc"))
+            self.assertTrue(store._ignored_entry(tree / "mod.pyc"))
+            # Real implementation equivalence across mutation of '.pyc'.
+            sig1 = store.signature(tree)
+            self.assertEqual(sig1, ["tree", store.fingerprint(store.files(tree))])
+            (tree / ".pyc").write_bytes(b"dotfile-b")
+            sig2 = store.signature(tree)
+            self.assertEqual(sig2, ["tree", store.fingerprint(store.files(tree))])
+            self.assertNotEqual(sig1, sig2)
 
 
 if __name__ == "__main__":

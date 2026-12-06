@@ -1,18 +1,23 @@
 """Bounded state exploration of the store transaction protocol.
 
+Layer: L2 Finite-State Protocol Model (BFS) mapped to
+`adaptive-skills-kit/adaptive-skills/tools/store.py` (`transact`, `recover`, `rollback`, `_move_vacant`).
+
 The model uses signature identities (original, replacement, absent, foreign)
 and one abstraction of incomplete scratch content. It assumes a single locked
-writer, atomic journal and target renames, and process interruption that
-preserves completed filesystem changes. Interruptions during staging or
-recursive cleanup are represented by the recoverable scratch states they leave.
-Scratch paths are private except for the explicitly injected drift tests.
-The model injects a foreign target at the atomic move into holding, with drift
-otherwise stable during each attempt. The composition assumes disjoint target
-and scratch paths (no duplicates, aliases, or ancestor/descendant targets) and
-explores every ordered pair and triple of add/update/delete records. Power
+writer, OS-atomic no-clobber journal and target renames (enforced by
+`store.py:_move_vacant`, which fails closed when unavailable), and process
+interruption that preserves completed filesystem changes. Interruptions during
+staging or recursive cleanup are represented by the recoverable scratch states
+they leave. Scratch paths are private except for the explicitly injected drift
+tests. The model injects a foreign target at the atomic move into holding, with
+drift otherwise stable during each attempt. The composition assumes disjoint
+target and scratch paths (no duplicates, aliases, or ancestor/descendant targets)
+and explores every ordered pair and triple of add/update/delete records. Power
 loss, filesystem durability, path validation, and errors that prevent eventual
-progress are outside the model. The real filesystem tests cover implementation
-behavior.
+progress are outside the model. Real filesystem regressions in
+`tools/test_transaction_crashes.py` cover implementation behavior and negative
+controls when the atomic move assumption does not hold.
 """
 
 from collections import deque
@@ -419,6 +424,29 @@ class RecoveryModelTests(unittest.TestCase):
                     # Negative control: without atomic no-clobber, FOREIGN is overwritten.
                     broken = move_vacant(state, src_field, atomic=False)
                     self.assertNotEqual(broken.target, FOREIGN)
+
+    def test_non_atomic_link_unlink_journal_publish_violates_history_consistency(self):
+        """F28 model counterexample: splitting pending->history into link+unlink breaks crash consistency."""
+        # Model an update transaction right at journal publication (target==after, backup==before, pending=True).
+        # Splitting rename(pending, history) into (1) link(pending, history) and (2) unlink(pending)
+        # allows a crash between (1) and (2), leaving BOTH pending and history present simultaneously.
+        after_link_crash = {
+            "target": REPLACEMENT,
+            "backup": ORIGINAL,
+            "pending_exists": True,
+            "history_exists": True,
+        }
+        # Recovery sees pending.json and restores target -> ORIGINAL, removing pending.json,
+        # while the orphaned history record remains on disk claiming target == REPLACEMENT.
+        after_recovery = {
+            "target": ORIGINAL,
+            "backup": None,
+            "pending_exists": False,
+            "history_exists": True,
+        }
+        # Protocol invariant requires: history_exists => target == REPLACEMENT.
+        self.assertTrue(after_link_crash["pending_exists"] and after_link_crash["history_exists"])
+        self.assertTrue(after_recovery["history_exists"] and after_recovery["target"] != REPLACEMENT)
 
 
 class TransactionCompositionTests(unittest.TestCase):

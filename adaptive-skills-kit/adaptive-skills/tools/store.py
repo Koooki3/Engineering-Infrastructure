@@ -46,6 +46,10 @@ def portable_bytes(suffix, data):
     return data.replace(b'\r\n', b'\n') if suffix in {'.md', '.py', '.json'} else data
 
 
+def _ignored_entry(path):
+    return path.name == "__pycache__" or path.suffix == ".pyc"
+
+
 def files(root, portable=False, *, normalize=True, _checked=False):
     if not _checked:
         check_path(root)
@@ -60,7 +64,7 @@ def files(root, portable=False, *, normalize=True, _checked=False):
         attrs = entry.stat(follow_symlinks=False)
         if is_link(attrs):
             raise ValueError(f"Unexpected link: {path}")
-        if path.name == "__pycache__" or path.suffix == ".pyc":
+        if _ignored_entry(path):
             continue
         if portable:
             if path.name.startswith('.') or '\\' in path.name or ':' in path.name:
@@ -104,7 +108,7 @@ def _tree_digests(root, prefix='', _checked=False):
         attrs = entry.stat(follow_symlinks=False)
         if is_link(attrs):
             raise ValueError(f"Unexpected link: {path}")
-        if name == "__pycache__" or name.endswith(".pyc"):
+        if _ignored_entry(path):
             continue
         rel = f"{prefix}{name}"
         if stat.S_ISDIR(attrs.st_mode):
@@ -135,7 +139,6 @@ def signature(path):
 
 
 _RENAMEAT2 = None
-_OS_REPLACE = os.replace
 
 
 def _linux_renameat2():
@@ -156,6 +159,7 @@ def _linux_renameat2():
 
 
 def _move_vacant(source, destination):
+    """Atomically move source to a vacant destination; fail closed if unsupported."""
     if os.name == 'nt':
         try:
             os.rename(source, destination)
@@ -170,32 +174,26 @@ def _move_vacant(source, destination):
         err = ctypes.get_errno()
         if err == errno.EEXIST:
             raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
-        if err not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
-            raise OSError(err, os.strerror(err), str(source), None, str(destination))
-    if not os.path.isdir(source):
-        try:
-            os.link(source, destination)
-        except FileExistsError:
-            raise ValueError(f'Transaction destination appeared unexpectedly: {destination}') from None
-        except OSError as exc:
-            if exc.errno not in (errno.EPERM, errno.EXDEV, errno.EOPNOTSUPP, errno.EINVAL, errno.ENOSYS):
-                raise
-        else:
-            os.unlink(source)
-            return
-    if os.path.lexists(destination):
-        raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
-    os.replace(source, destination)
+        if err in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+            raise OSError(
+                err,
+                f'Atomic no-clobber move (renameat2 RENAME_NOREPLACE) is unsupported on this filesystem ({os.strerror(err)})',
+                str(source), None, str(destination),
+            )
+        raise OSError(err, os.strerror(err), str(source), None, str(destination))
+    raise OSError(
+        getattr(errno, 'ENOTSUP', errno.EOPNOTSUPP),
+        'Atomic no-clobber move primitive is unavailable on this platform',
+        str(source), None, str(destination),
+    )
 
 
 def replace(source, destination, *, vacant=False):
     for delay in (0.04, 0.08, 0.16, 0.32, 0.64, None):
         try:
-            if vacant and os.replace is _OS_REPLACE:
+            if vacant:
                 _move_vacant(source, destination)
             else:
-                if vacant and os.path.lexists(destination):
-                    raise ValueError(f'Transaction destination appeared unexpectedly: {destination}')
                 os.replace(source, destination)
             return
         except OSError as exc:

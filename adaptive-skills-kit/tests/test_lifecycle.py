@@ -580,19 +580,19 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
         self.assertEqual(store.read_json(journal), records)
 
     def test_windows_rename_retry_is_bounded_and_keeps_new_targets(self):
-        original = store.os.replace
+        original_vacant = store._move_vacant
         denied = OSError('fixture temporary access denial')
         denied.winerror = 5
         source, dest = self.base / 'rename-from', self.base / 'rename-to'
         source.write_bytes(b'verified')
         faults = [denied]
 
-        def rename_with_fault(a, b):
+        def vacant_with_fault(a, b):
             if faults:
                 raise faults.pop()
-            original(a, b)
+            original_vacant(a, b)
 
-        with patch.object(store.time, 'sleep') as sleep, patch.object(store.os, 'replace', side_effect=rename_with_fault):
+        with patch.object(store.time, 'sleep') as sleep, patch.object(store, '_move_vacant', side_effect=vacant_with_fault):
             store.replace(source, dest, vacant=True)
             sleep.assert_called_once()
         self.assertEqual(dest.read_bytes(), b'verified')

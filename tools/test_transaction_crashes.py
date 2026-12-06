@@ -322,6 +322,109 @@ class TransactionCrashTests(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"external edit")
         self.assertFalse(list((root / "history").glob("*.json")))
 
+    def test_vacant_replace_fails_closed_when_atomic_primitive_unavailable(self):
+        """F26/F28: Refuse silent fallback to os.link+unlink or lexists+os.replace."""
+        cases = (
+            ("missing_primitive", False, None, "unavailable"),
+            ("renameat2_EINVAL", lambda *_: -1, errno.EINVAL, "unsupported"),
+            ("renameat2_ENOSYS", lambda *_: -1, errno.ENOSYS, "unsupported"),
+            ("renameat2_EOPNOTSUPP", lambda *_: -1, errno.EOPNOTSUPP, "unsupported"),
+        )
+        for label, fake_fn, err_code, pattern in cases:
+            for is_dir in (False, True):
+                with self.subTest(case=label, is_dir=is_dir):
+                    base = self.fixture()
+                    src = base / ("src_dir" if is_dir else "src_file")
+                    dst = base / ("dst_dir" if is_dir else "dst_file")
+                    if is_dir:
+                        src.mkdir()
+                        (src / "item.txt").write_bytes(b"payload")
+                    else:
+                        src.write_bytes(b"payload")
+                    with patch.object(store.os, "name", "posix"), \
+                            patch.object(store, "_linux_renameat2", return_value=fake_fn), \
+                            patch.object(store.ctypes, "get_errno", return_value=err_code or 0), \
+                            patch.object(store.os, "link", side_effect=AssertionError("os.link must not be called")), \
+                            patch.object(store.os, "replace", side_effect=AssertionError("os.replace must not be called")):
+                        with self.assertRaisesRegex(OSError, pattern):
+                            store.replace(src, dst, vacant=True)
+                    self.assertTrue(src.exists())
+                    self.assertFalse(os.path.lexists(dst))
+
+    def test_journal_publish_failure_on_unsupported_atomic_move_rolls_back_cleanly(self):
+        """F28: Failing journal publish (pending -> history) restores all targets and leaves no history."""
+        base = self.fixture()
+        root = base / "state"
+        real_move = store._move_vacant
+
+        def fail_on_history_publish(source, destination):
+            if Path(destination).parent == root / "history":
+                raise OSError(errno.EINVAL, "Atomic no-clobber move unsupported on journal fs")
+            return real_move(source, destination)
+
+        with store.locked(root), patch.object(store, "_move_vacant", side_effect=fail_on_history_publish):
+            with self.assertRaisesRegex(OSError, "unsupported"):
+                store.transact(root, changes(base))
+        self.assert_restored(base)
+
+    def test_vacant_replace_preserves_empty_dir_unlike_check_then_replace(self):
+        """F26 real-FS negative control: empty dir created after lexists is preserved by vacant move."""
+        base = self.fixture()
+        src, dst = base / "staged_dir", base / "target_dir"
+        src.mkdir()
+        (src / "new.txt").write_bytes(b"candidate")
+        dst.mkdir()
+        with self.assertRaisesRegex(ValueError, "appeared unexpectedly"):
+            store.replace(src, dst, vacant=True)
+        self.assertTrue(dst.is_dir())
+        self.assertEqual(list(dst.iterdir()), [])
+        self.assertTrue((src / "new.txt").is_file())
+
+        # Negative control on POSIX (os.replace overwrites an empty dir on POSIX; Windows raises PermissionError).
+        if os.name != "nt":
+            neg_src, neg_dst = base / "neg_src", base / "neg_dst"
+            neg_src.mkdir()
+            (neg_src / "new.txt").write_bytes(b"candidate")
+            self.assertFalse(os.path.lexists(neg_dst))
+            neg_dst.mkdir()  # external empty dir created between lexists() and os.replace()
+            os.replace(neg_src, neg_dst)
+            self.assertEqual((neg_dst / "new.txt").read_bytes(), b"candidate")
+
+    def test_streaming_signature_matches_files_fingerprint_including_dot_pyc(self):
+        """F27: signature(tree) must equal ['tree', fingerprint(files(tree))] including literal '.pyc'."""
+        base = self.fixture()
+        tree = base / "tree"
+        (tree / "nested" / "empty").mkdir(parents=True)
+        (tree / "__pycache__").mkdir()
+        (tree / "script.py").write_bytes(b"print(1)\n")
+        (tree / "cache.pyc").write_bytes(b"ignored bytecode")
+        (tree / "nested" / "module.pyc").write_bytes(b"ignored nested bytecode")
+        (tree / "__pycache__" / "script.cpython-313.pyc").write_bytes(b"ignored pycache")
+        (tree / ".env.pyc").write_bytes(b"ignored dotfile with .pyc suffix")
+        (tree / ".hidden").write_bytes(b"included hidden file")
+        (tree / ".pyc").write_bytes(b"version-1")
+        (tree / "nested" / ".pyc").write_bytes(b"nested-v1")
+
+        expected_v1 = ["tree", store.fingerprint(store.files(tree))]
+        actual_v1 = store.signature(tree)
+        self.assertEqual(actual_v1, expected_v1)
+        self.assertIn(".pyc", store.files(tree))
+        self.assertIn("nested/.pyc", store.files(tree))
+        self.assertNotIn("cache.pyc", store.files(tree))
+        self.assertNotIn(".env.pyc", store.files(tree))
+
+        # Mutating literal '.pyc' must change both files/fingerprint and streaming signature.
+        (tree / ".pyc").write_bytes(b"version-2")
+        expected_v2 = ["tree", store.fingerprint(store.files(tree))]
+        actual_v2 = store.signature(tree)
+        self.assertEqual(actual_v2, expected_v2)
+        self.assertNotEqual(actual_v1, actual_v2)
+
+        # Mutating ignored bytecode must change neither.
+        (tree / "cache.pyc").write_bytes(b"changed bytecode")
+        (tree / ".env.pyc").write_bytes(b"changed dotfile bytecode")
+        self.assertEqual(store.signature(tree), actual_v2)
+
 
 if __name__ == "__main__":
     base = Path(sys.argv[1])
