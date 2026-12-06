@@ -19,6 +19,8 @@ CONTROLS = (
     ".github/workflows/",
     "tools/setup.py",
     "tools/verify_candidate.py",
+    "tools/test_recovery_model.py",
+    "tools/test_transaction_crashes.py",
     "tools/test_verify_candidate.py",
     "engineering-workflow-kit/engineering-workflow/scripts/ewk.py",
     "engineering-workflow-kit/engineering-workflow/scripts/lifecycle.py",

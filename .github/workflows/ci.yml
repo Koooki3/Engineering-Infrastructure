@@ -23,8 +23,8 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: Run unit tests
         run: python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
-      - name: Test committed-object verifier fixtures
-        run: python -I -B -W error::ResourceWarning -m unittest discover -s tools -p test_verify_candidate.py
+      - name: Test source verification tools and transaction invariants
+        run: python -I -B -W error::ResourceWarning -m unittest discover -s tools
       - name: Test global setup and adaptive lifecycle
         run: python -I -B -W error::ResourceWarning -m unittest discover -s adaptive-skills-kit/tests
       - name: Check generated catalog and lock

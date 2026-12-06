@@ -351,7 +351,10 @@ def cmd_check(a):
         if st in NOTE_REQUIRED and not str(r.get("note", "")).strip():
             problems.append(f"{rid}: status {st} needs a note explaining why")
         if st == "PASS":
-            if r.get("exit_code") != 0 or not isinstance(r.get("cmd"), list) or not r.get("cmd"):
+            code = r.get("exit_code")
+            cmd = r.get("cmd")
+            if (type(code) is not int or code != 0 or not isinstance(cmd, list) or not cmd
+                    or not cmd[0] or not all(isinstance(arg, str) for arg in cmd)):
                 problems.append(f"{rid}: PASS without cmd and exit_code 0 is not evidence")
             elif r.get("state") is None:
                 if not a.allow_unbound or cur is not None or in_git_repo(repo):

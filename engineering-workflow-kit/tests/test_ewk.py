@@ -70,6 +70,15 @@ class TestRunCheck(Repo):
         self.assertEqual(self.run_ok("t1").returncode, 0)
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 0)
 
+    def test_pass_requires_integer_exit_code_and_command_arguments(self):
+        self.assertEqual(self.run_ok("t1").returncode, 0)
+        original = jload(self.ev)["records"][0]
+        for changes in ({"exit_code": False}, {"exit_code": 0.0}, {"cmd": [None]}, {"cmd": [""]}):
+            with self.subTest(changes=changes):
+                jdump(self.ev, {"version": 1, "records": [{**original, **changes}]})
+                result = ewk("check", "--evidence", self.ev, "--repo", self.repo, "--require", "t1")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+
     def test_failure_is_fail_and_never_passes_check(self):
         r = self.run_ok("t1", code="fail")
         self.assertEqual(r.returncode, 3)
@@ -338,6 +347,16 @@ class TestReviewRegressions(Repo):
         self.assertEqual(result.returncode, 126, result.stdout + result.stderr)
         self.assertEqual(jload(self.ev)["records"][0]["status"], "BLOCKED")
 
+    @unittest.skipUnless(os.name == "nt", "Windows loader failure")
+    def test_windows_spawn_failure_is_recorded(self):
+        self.write("probe.exe", b"not a Windows executable\n", mode="wb")
+        result = ewk("run", "--evidence", self.ev, "--repo", self.repo, "--id", "spawn",
+                     "--", "./probe.exe")
+        self.assertEqual(result.returncode, 126, result.stdout + result.stderr)
+        record = jload(self.ev)["records"][0]
+        self.assertEqual(record["status"], "BLOCKED")
+        self.assertIn("executable could not start", record["note"])
+
     def test_command_that_mutates_tree_is_not_a_pass(self):
         r = ewk("run", "--evidence", self.ev, "--id", "m", "--repo", self.repo, "--", PY, "-c",
                 "open('made.txt','w').write('x')")
@@ -396,14 +415,20 @@ class TestReviewRegressions(Repo):
         self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 1)
 
     def test_relative_executable_resolves_against_repo(self):
-        self.write("tool.cmd" if os.name == "nt" else "tool.sh", "echo ok\n" if os.name == "nt" else "#!/bin/sh\necho ok\n")
+        name = "tool.cmd" if os.name == "nt" else "tool.sh"
+        header = "@echo off\n" if os.name == "nt" else "#!/bin/sh\n"
+        self.write(name, header + "echo target_repo\n")
+        other = os.path.join(self.tmp.name, name)
+        with open(other, "w", encoding="utf-8", newline="\n") as stream:
+            stream.write(header + "echo caller_directory\n")
         if os.name != "nt":
-            os.chmod(os.path.join(self.repo, "tool.sh"), 0o755)
+            os.chmod(os.path.join(self.repo, name), 0o755)
+            os.chmod(other, 0o755)
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "tool")
-        name = "./tool.cmd" if os.name == "nt" else "./tool.sh"
-        r = subprocess.run([PY, EWK, "run", "--evidence", self.ev, "--id", "rel", "--repo", self.repo, "--", name],
+        r = subprocess.run([PY, EWK, "run", "--evidence", self.ev, "--id", "rel", "--repo", self.repo, "--", "./" + name],
                            cwd=self.tmp.name, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(jload(self.ev)["records"][0]["output_tail"].strip(), "target_repo")
 
 
 class TestGuard(Repo):

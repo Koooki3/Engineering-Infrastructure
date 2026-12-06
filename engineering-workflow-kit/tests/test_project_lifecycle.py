@@ -58,8 +58,8 @@ class ProjectLifecycle(unittest.TestCase):
                              check=True, timeout=40)
         return out.stdout.decode().strip()
 
-    def cli(self, *args, blocked=False):
-        out = subprocess.run([sys.executable, '-B', str(CLI), '--repo', str(self.repo), *args],
+    def cli(self, *args, blocked=False, repo=None):
+        out = subprocess.run([sys.executable, '-B', str(CLI), '--repo', str(repo or self.repo), *args],
                              capture_output=True, timeout=100)
         if blocked:
             self.assertEqual(out.returncode, 1, out.stderr.decode())
@@ -339,3 +339,38 @@ class ProjectLifecycle(unittest.TestCase):
         self.cli('gate', '--lesson', 'lesson', blocked=True)
         self.assertEqual(self.cli('knowledge', 'lesson', '--archive')['status'], 'ARCHIVED')
         self.assertEqual(self.git('status', '--porcelain'), '')
+
+    def test_nested_linked_worktree_uses_common_checkpoint_state(self):
+        self.repo.joinpath('nested').mkdir()
+        self.write('nested/tracked', 'fixture\n')
+        base = self.add('nested input')
+        linked = self.root / 'linked worktree'
+        self.git('worktree', 'add', '--detach', str(linked), base)
+        source = self.root / 'checkpoint.json'
+        fields = ('owner', 'goal', 'constraints', 'acceptance', 'decisions', 'evidence', 'next')
+        source.write_text(json.dumps(dict.fromkeys(fields, 'required fact')), encoding='utf-8')
+        self.cli('checkpoint', 'linked', '--from-json', str(source), repo=linked / 'nested')
+        self.assertTrue((self.state / 'checkpoints/linked.json').exists())
+        root_scan = self.cli('inspect', '--event', 'resume', repo=linked)
+        self.assertEqual(self.cli('inspect', '--event', 'resume', repo=linked / 'nested'), root_scan)
+        self.assertEqual(root_scan['head'], base)
+        self.assertIsNone(root_scan['branch'])
+        self.assertIn('linked', root_scan['checkpoints'])
+
+    def test_inspect_tracks_equal_diverged_and_missing_upstream(self):
+        self.git('remote', 'add', 'origin', str(self.repo))
+        tracking = 'refs/remotes/origin/main'
+        self.git('update-ref', tracking, self.base)
+        self.git('branch', '--set-upstream-to=origin/main', 'main')
+        equal = self.cli('inspect')
+        self.assertEqual((equal['tracking'], equal['ahead_behind'], equal['merge_base']),
+                         (tracking, [0, 0], self.base))
+        downstream = self.branch('side', self.base, 'downstream', 'upstream-only change\n')
+        self.write('local', 'local-only change\n')
+        self.add('local')
+        self.git('update-ref', tracking, downstream)
+        diverged = self.cli('inspect')
+        self.assertEqual((diverged['ahead_behind'], diverged['merge_base']), ([1, 1], self.base))
+        self.git('update-ref', '-d', tracking)
+        missing = self.cli('inspect')
+        self.assertEqual((missing['tracking'], missing['ahead_behind'], missing['merge_base']), (None, None, None))

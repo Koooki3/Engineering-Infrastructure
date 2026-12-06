@@ -26,7 +26,10 @@ def read_json(path):
 
 
 def link(path):
-    attrs = path.lstat()
+    return is_link(path.lstat())
+
+
+def is_link(attrs):
     return stat.S_ISLNK(attrs.st_mode) or bool(getattr(attrs, "st_file_attributes", 0) & 1024)
 
 
@@ -42,20 +45,26 @@ def files(root, portable=False):
         raise ValueError(f"Expected directory: {root}")
     result = {}
     portable_names = set()
-    for path in root.iterdir():
-        if link(path):
+    with os.scandir(root) as scan:
+        entries = list(scan)
+    for entry in entries:
+        path = root / entry.name
+        attrs = entry.stat(follow_symlinks=False)
+        if is_link(attrs):
             raise ValueError(f"Unexpected link: {path}")
         if path.name == "__pycache__" or path.suffix == ".pyc":
             continue
-        if portable and (path.name.startswith('.') or '\\' in path.name or ':' in path.name):
-            raise ValueError(f"Unsupported distribution path: {path}")
-        if portable and path.name.casefold() in portable_names:
-            raise ValueError(f"Case-insensitive path collision: {path}")
-        portable_names.add(path.name.casefold())
-        if path.is_dir():
+        if portable:
+            if path.name.startswith('.') or '\\' in path.name or ':' in path.name:
+                raise ValueError(f"Unsupported distribution path: {path}")
+            folded = path.name.casefold()
+            if folded in portable_names:
+                raise ValueError(f"Case-insensitive path collision: {path}")
+            portable_names.add(folded)
+        if stat.S_ISDIR(attrs.st_mode):
             result.update({f"{path.name}/{name}": content for name, content in files(path, portable).items()})
-        elif stat.S_ISREG(path.stat().st_mode):
-            if path.stat().st_size > 8_000_000:
+        elif stat.S_ISREG(attrs.st_mode):
+            if attrs.st_size > 8_000_000:
                 raise ValueError(f"File exceeds size limit: {path}")
             data = path.read_bytes()
             if portable and path.suffix in {'.md', '.py', '.json'}:
@@ -148,6 +157,13 @@ def describe(payload):
     return None
 
 
+def check_disjoint_targets(paths):
+    normalized = [Path(os.path.abspath(path)) for path in paths]
+    unique = set(normalized)
+    if len(unique) != len(normalized) or any(parent in unique for path in unique for parent in path.parents):
+        raise ValueError('Transaction destinations overlap or repeat')
+
+
 def read_journal(journal):
     check_path(journal)
     records = read_json(journal)
@@ -169,6 +185,7 @@ def read_journal(journal):
             if sig is not None and (not isinstance(sig, list) or len(sig) != 2
                                     or sig[0] not in ('file', 'tree', 'link') or not isinstance(sig[1], str)):
                 raise ValueError('Invalid transaction signature')
+    check_disjoint_targets(seen)
     return records
 
 
@@ -223,8 +240,10 @@ def transact(root, changes):
         raise ValueError('An interrupted transaction needs recover first')
     records = []
     payloads = []
+    destinations = []
     for dest, before, payload in changes:
         check_path(dest, include_leaf=False)
+        destinations.append(dest)
         if signature(dest) != before:
             raise ValueError(f"Target changed since planning: {dest}")
         after = describe(payload)
@@ -232,6 +251,8 @@ def transact(root, changes):
             records.append({'dest': str(dest), 'scratch': str(dest.parent / f'.ei-{txn}-{len(records)}'),
                             'before': before, 'after': after})
             payloads.append(payload)
+    # A replacement can change an unchanged child target even if no child record was staged.
+    check_disjoint_targets(destinations)
     if not records:
         return None
     atomic(journal, encode(records))

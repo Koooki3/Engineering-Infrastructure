@@ -4,11 +4,13 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import unquote, urlsplit
 
 
 SOURCE = Path(__file__).resolve().parents[2]
@@ -102,11 +104,19 @@ class Lifecycle(unittest.TestCase):
             return json.loads(result.stdout)
 
         diagrams = runtime / 'docs/diagrams'
+        self.assertFalse((runtime / 'tools/test_recovery_model.py').exists())
+        self.assertFalse((runtime / 'tools/test_transaction_crashes.py').exists())
         self.assertEqual({file.name for file in diagrams.iterdir()},
                          {'engineering-infrastructure.png', 'ei-eval-pilot.png'})
         for image in diagrams.iterdir():
             self.assertEqual(image.read_bytes(), (SOURCE / 'docs/diagrams' / image.name).read_bytes(),
                              image.name)
+        for name in ('README.md', 'README.zh-CN.md'):
+            for link in re.findall(r'\]\(([^)\s]+)\)', (runtime / name).read_text(encoding='utf-8')):
+                target = urlsplit(link)
+                if not target.scheme and not target.netloc and target.path:
+                    with self.subTest(readme=name, link=link):
+                        self.assertTrue((runtime / unquote(target.path)).exists())
         self.assertEqual(installed('sync-reference', '--check')['catalog'], 'OK')
         self.assertEqual(installed('verify')['integrity'], 'OK')
         self.assertEqual(installed('plan', *agents)['changes'], [])
@@ -384,6 +394,8 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
                                capture_output=True, timeout=15, check=True)
             else:
                 path.symlink_to(old, target_is_directory=True)
+        with self.assertRaisesRegex(ValueError, 'Unexpected link'):
+            store.files(root, portable=True)
         result = self.cli('inventory')
         self.assertEqual(len(result['assets']), 1)
         self.assertEqual(len(result['assets'][0]['entries']), 2)
@@ -394,6 +406,23 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
         self.assertFalse(store.link(dest))
         self.cli('rollback', tx['transaction'])
         self.assertEqual(dest.resolve(), old)
+
+    def test_portable_scan_preserves_binary_and_limits_leaf_size(self):
+        nested = self.src / 'nested'
+        nested.mkdir()
+        (nested / 'guide.md').write_bytes(b'line\r\n')
+        (nested / 'figure.png').write_bytes(b'\x89PNG\r\n\x1a\n')
+        cached = nested / '__pycache__'
+        cached.mkdir()
+        (cached / 'ignored.pyc').write_bytes(b'cache')
+        snapshot = store.files(self.src, portable=True)
+        self.assertEqual(snapshot['nested/guide.md'], b'line\n')
+        self.assertEqual(snapshot['nested/figure.png'], b'\x89PNG\r\n\x1a\n')
+        self.assertEqual(set(snapshot), {'LICENSE', 'nested/guide.md', 'nested/figure.png'})
+        with (nested / 'oversized.bin').open('wb') as stream:
+            stream.truncate(8_000_001)
+        with self.assertRaisesRegex(ValueError, 'File exceeds size limit'):
+            store.files(self.src, portable=True)
 
     def test_partial_transaction_restores_and_writer_is_exclusive(self):
         first, second = self.base / 'a', self.base / 'b'
@@ -414,6 +443,38 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
         self.assertEqual(first.read_bytes(), b'old')
         self.assertFalse(second.exists())
         self.assertFalse((self.state / 'pending.json').exists())
+
+    def test_transaction_rejects_overlapping_targets_even_when_child_is_unchanged(self):
+        parent = self.base / 'tree'
+        parent.mkdir()
+        child = parent / 'note.txt'
+        child.write_bytes(b'original')
+        changes = [(parent, store.signature(parent), {'note.txt': b'replacement'}),
+                   (child, store.signature(child), b'original')]
+        with store.locked(self.state):
+            with self.assertRaisesRegex(ValueError, 'overlap'):
+                store.transact(self.state, changes)
+        self.assertEqual(child.read_bytes(), b'original')
+        self.assertFalse((self.state / 'pending.json').exists())
+
+    def test_recovery_refuses_overlapping_journal_before_mutation(self):
+        parent = self.base / 'tree'
+        parent.mkdir()
+        child = parent / 'note.txt'
+        child.write_bytes(b'original')
+        journal = self.state / 'pending.json'
+        identifier = 'a' * 32
+        records = [
+            {'dest': str(path), 'scratch': str(path.parent / f'.ei-{identifier}-{index}'),
+             'before': store.signature(path), 'after': None}
+            for index, path in enumerate((parent, child))
+        ]
+        with store.locked(self.state):
+            store.atomic(journal, store.encode(records))
+            with self.assertRaisesRegex(ValueError, 'overlap'):
+                store.recover(journal)
+        self.assertEqual(child.read_bytes(), b'original')
+        self.assertEqual(store.read_json(journal), records)
 
     def test_windows_rename_retry_is_bounded_and_keeps_new_targets(self):
         original = store.os.replace

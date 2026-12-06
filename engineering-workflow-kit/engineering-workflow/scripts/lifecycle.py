@@ -131,16 +131,23 @@ def topology(cwd, state, event):
     branch = optional(cwd, 'symbolic-ref', '--quiet', '--short', 'HEAD')
     tracking = optional(cwd, 'rev-parse', '--symbolic-full-name', '@{upstream}')
     counts = None
+    merge_base = None
+    refs = string(git(cwd, 'for-each-ref', '--format=%(objectname)%09%(refname)%09%(upstream)',
+                      'refs/heads', 'refs/remotes')).splitlines()
     if tracking:
-        counts = tuple(map(int, git(cwd, 'rev-list', '--left-right', '--count', 'HEAD...' + tracking).split()))
+        matches_head = head is not None and any(row.split('\t', 2)[:2] == [head, tracking] for row in refs)
+        if matches_head and optional(cwd, 'cat-file', '-t', head) == 'commit':
+            counts, merge_base = (0, 0), head
+        else:
+            counts = tuple(map(int, git(cwd, 'rev-list', '--left-right', '--count', 'HEAD...' + tracking).split()))
+            merge_base = optional(cwd, 'merge-base', 'HEAD', tracking)
     remotes = string(git(cwd, 'remote')).splitlines()
     snapshots = mapping(state / 'fetch.json', {})
     return {'event': event, 'head': head, 'branch': branch, 'tracking': tracking,
-            'ahead_behind': counts, 'merge_base': optional(cwd, 'merge-base', 'HEAD', tracking) if tracking else None,
+            'ahead_behind': counts, 'merge_base': merge_base,
             'remotes': {name: {'default': optional(cwd, 'symbolic-ref', 'refs/remotes/' + name + '/HEAD'),
                                'fetched': snapshots.get(name)} for name in remotes},
-            'refs': string(git(cwd, 'for-each-ref', '--format=%(objectname)%09%(refname)%09%(upstream)',
-                               'refs/heads', 'refs/remotes')).splitlines(),
+            'refs': refs,
             'dirty_entries': len(status(cwd)), 'stash_count': len(git(cwd, 'stash', 'list', '--format=%H').splitlines()),
             'submodules': submodule_status(cwd),
             'worktrees': worktrees(cwd),
@@ -835,8 +842,14 @@ def parser():
 def main(argv=None):
     args = parser().parse_args(argv)
     try:
-        cwd = Path(string(git(args.repo, 'rev-parse', '--show-toplevel')))
-        state = Path(string(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'))) / 'ewk-lifecycle'
+        locations = string(git(args.repo, 'rev-parse', '--path-format=absolute',
+                               '--show-toplevel', '--git-common-dir')).split('\n')
+        if len(locations) == 2 and all(Path(location).is_absolute() for location in locations):
+            cwd, common = map(Path, locations)
+        else:
+            cwd = Path(string(git(args.repo, 'rev-parse', '--show-toplevel')))
+            common = Path(string(git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir')))
+        state = common / 'ewk-lifecycle'
         no_links(state)
         if args.op == 'inspect':
             result = topology(cwd, state, args.event)
