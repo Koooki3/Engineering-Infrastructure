@@ -15,6 +15,8 @@ The native local suites passed 137 tests with three platform skips on Windows an
 
 The distribution holds 52 files and 727,189 logical bytes. This is 26,733 bytes above the preceding production distribution. The new regressions cover interrupted evidence writes, worktree archival and deployment publication. The measured reductions in Git subprocess calls and local Git object storage apply to the workloads and snapshots listed in the [governance ledger](../../docs/governance/requirements-eval-ledger.md).
 
+The follow-up fixture consolidation reduces the 52-file payload to 726,484 logical bytes. The lifecycle suite retains all 20 cases, including process exits at the worktree removal and deployment publication boundaries. The installed offline maintenance check exercises the new payload.
+
 ## Earlier operational acceptance
 
 The initial acceptance covered `34ac407`, following `8bb4486`. Windows and WSL each passed 71 Engineering Workflow tests, 13 Adaptive Skills tests, and the generated catalog consistency check.

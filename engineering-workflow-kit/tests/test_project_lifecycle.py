@@ -188,19 +188,25 @@ class ProjectLifecycle(unittest.TestCase):
         (self.root / 'installed.json').write_text('{}')
         self.cli('runtime', blocked=True)
 
-    def interrupt_publication(self, argv, point):
+    def interrupt_lifecycle(self, point, *argv):
         script = """import os, runpy, sys
 from pathlib import Path
 cli, repo, point, *argv = sys.argv[1:]
 sys.path.insert(0, str(Path(cli).parent))
 entry = runpy.run_path(cli)['main']
 namespace = entry.__globals__
-save = namespace['save']
+git, save = namespace['git'], namespace['save']
+def interrupted_git(cwd, *args, **kwargs):
+    if point == 'before-remove' and args[:2] == ('worktree', 'remove'):
+        os._exit(71)
+    return git(cwd, *args, **kwargs)
 def interrupted_save(path, data):
+    if point == 'after-remove' and data.get('phase') == 'ARCHIVED':
+        os._exit(71)
     save(path, data)
     if (point == 'stable' and path.name == 'stable.json') or (point == 'version' and path.parent.name == 'versions'):
         os._exit(71)
-namespace['save'] = interrupted_save
+namespace.update(git=interrupted_git, save=interrupted_save)
 sys.exit(entry(['--repo', repo, *argv]))
 """
         result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(CLI), str(self.repo), point, *argv],
@@ -214,10 +220,10 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.write('next', 'next version')
         next_sha = self.add('next version')
         self.prepare('staged')
-        self.interrupt_publication(['deploy', 'staged'], 'version')
+        self.interrupt_lifecycle('version', 'deploy', 'staged')
         self.assertEqual(self.cli('recover')['sha'], old['sha'])
         self.prepare('published')
-        self.interrupt_publication(['deploy', 'published'], 'stable')
+        self.interrupt_lifecycle('stable', 'deploy', 'published')
         guard = self.root / 'fail-install-once'
         guard.touch()
         self.assertEqual(self.cli('recover')['sha'], next_sha)
@@ -230,7 +236,7 @@ sys.exit(entry(['--repo', repo, *argv]))
         for drift in ('runtime', 'archive'):
             with self.subTest(drift=drift):
                 self.prepare(drift)
-                self.interrupt_publication(['deploy', drift], 'stable')
+                self.interrupt_lifecycle('stable', 'deploy', drift)
                 if drift == 'runtime':
                     (self.root / 'installed.json').write_text('{}', encoding='utf-8')
                 else:
@@ -247,7 +253,7 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.add('next version')
         self.prepare('second')
         self.cli('deploy', 'second')
-        self.interrupt_publication(['rollback'], 'stable')
+        self.interrupt_lifecycle('stable', 'rollback')
         guard = self.root / 'fail-install-once'
         guard.touch()
         self.assertEqual(self.cli('recover')['sha'], old['sha'])
@@ -395,35 +401,11 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.assertEqual(marker.read_bytes(), b'unrelated work in progress')
         self.assertFalse(self.cli('cleanup', 'clean', '--released', '--apply')['applied'])
 
-    def interrupt_cleanup(self, name, after_remove):
-        script = """import os, runpy, sys
-from pathlib import Path
-cli, repo, name, point = sys.argv[1:]
-sys.path.insert(0, str(Path(cli).parent))
-engine = runpy.run_path(cli)
-entry = engine['main']
-namespace = entry.__globals__
-git, save = namespace['git'], namespace['save']
-def interrupted_git(cwd, *args, **kwargs):
-    if point == 'before' and args[:2] == ('worktree', 'remove'):
-        os._exit(71)
-    return git(cwd, *args, **kwargs)
-def interrupted_save(path, data):
-    if point == 'after' and data.get('phase') == 'ARCHIVED':
-        os._exit(71)
-    save(path, data)
-namespace.update(git=interrupted_git, save=interrupted_save)
-sys.exit(entry(['--repo', repo, 'cleanup', name, '--released', '--apply']))
-"""
-        result = subprocess.run([sys.executable, '-I', '-B', '-c', script, str(CLI), str(self.repo), name,
-                                 'after' if after_remove else 'before'], capture_output=True, timeout=40)
-        self.assertEqual(result.returncode, 71, result.stdout + result.stderr)
-
     def test_cleanup_recovers_interruption_after_remove(self):
         self.prepare('interrupted')
         tree = self.root / 'interrupted'
         record = self.state / 'tasks/interrupted.json'
-        self.interrupt_cleanup('interrupted', after_remove=True)
+        self.interrupt_lifecycle('after-remove', 'cleanup', 'interrupted', '--released', '--apply')
         self.assertFalse(tree.exists())
         archive = 'refs/ewk/archive/interrupted'
         self.assertEqual(self.git('rev-parse', archive), self.base)
@@ -459,7 +441,7 @@ sys.exit(entry(['--repo', repo, 'cleanup', name, '--released', '--apply']))
     def test_cleanup_rechecks_existing_tree_on_resumed_remove(self):
         self.prepare('interrupted')
         tree = self.root / 'interrupted'
-        self.interrupt_cleanup('interrupted', after_remove=False)
+        self.interrupt_lifecycle('before-remove', 'cleanup', 'interrupted', '--released', '--apply')
         marker = tree / 'user.txt'
         marker.write_bytes(b'new content after release')
         self.cli('cleanup', 'interrupted', '--released', '--apply', blocked=True)
