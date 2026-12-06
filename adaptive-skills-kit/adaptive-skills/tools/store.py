@@ -39,7 +39,11 @@ def check_path(path, include_leaf=True):
             raise ValueError(f"Linked path requires an explicit migration or native real path: {part}")
 
 
-def files(root, portable=False):
+def portable_bytes(suffix, data):
+    return data.replace(b'\r\n', b'\n') if suffix in {'.md', '.py', '.json'} else data
+
+
+def files(root, portable=False, *, normalize=True):
     check_path(root)
     if not root.is_dir():
         raise ValueError(f"Expected directory: {root}")
@@ -62,14 +66,13 @@ def files(root, portable=False):
                 raise ValueError(f"Case-insensitive path collision: {path}")
             portable_names.add(folded)
         if stat.S_ISDIR(attrs.st_mode):
-            result.update({f"{path.name}/{name}": content for name, content in files(path, portable).items()})
+            children = files(path, portable, normalize=normalize)
+            result.update({f"{path.name}/{name}": content for name, content in children.items()})
         elif stat.S_ISREG(attrs.st_mode):
             if attrs.st_size > 8_000_000:
                 raise ValueError(f"File exceeds size limit: {path}")
             data = path.read_bytes()
-            if portable and path.suffix in {'.md', '.py', '.json'}:
-                data = data.replace(b'\r\n', b'\n')
-            result[path.name] = data
+            result[path.name] = portable_bytes(path.suffix, data) if portable and normalize else data
         else:
             raise ValueError(f"Unsupported file: {path}")
     return result

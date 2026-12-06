@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from catalog import ID, catalog, core_snapshot, reference
-from store import check_path, describe, encode, files, fingerprint, link, read_json, signature
+from store import check_path, describe, digest, encode, files, fingerprint, link, portable_bytes, read_json, signature
 
 
 START, END = '<!-- engineering-infrastructure:begin -->', '<!-- engineering-infrastructure:end -->'
@@ -184,18 +184,25 @@ def bundle(source):
     return shared, skills
 
 
-def migratable(path, name, desired, pin=None):
-    canonical = path.resolve(strict=True)
+def migration_signature(path, name, desired, pin=None):
+    check_path(path, include_leaf=False)
+    target = os.readlink(path) if link(path) else None
+    canonical = (path.parent / target).resolve(strict=True) if target is not None else path
     if not canonical.is_dir():
-        return False
+        return None
     legacy = canonical / '.ewk-manifest.json'
     if name == 'engineering-workflow' and legacy.is_file() and not link(legacy):
-        from store import digest
-        recorded = read_json(legacy)
-        current = {p: digest(data) for p, data in files(canonical).items() if p != legacy.name}
-        return recorded.get('name') == name and recorded.get('files') == current
-    actual = fingerprint(files(canonical, portable=True))
-    return actual == fingerprint(desired) or actual == pin
+        observed = files(canonical)
+        recorded = json.loads(observed[legacy.name])
+        current = {p: digest(data) for p, data in observed.items() if p != legacy.name}
+        verified = recorded.get('name') == name and recorded.get('files') == current
+    else:
+        observed = files(canonical, portable=True, normalize=False)
+        actual = fingerprint({rel: portable_bytes(Path(rel).suffix, data) for rel, data in observed.items()})
+        verified = actual == fingerprint(desired) or actual == pin
+    if not verified:
+        return None
+    return ['link', target] if target is not None else describe(observed)
 
 
 def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), obsolete_rules=None, adoption=None):
@@ -225,12 +232,11 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
         desired = describe(payload)
         for parent in roots:
             dest = parent / name
-            existing = signature(dest)
             expected = managed.get(name)
-            if existing != expected:
-                if not (expected is None and existing is not None and migrate and
-                        migratable(dest, name, payload, adoption.get(str(dest)))):
-                    raise ValueError(f'Unowned or drifted skill: {dest}')
+            adopting = expected is None and migrate and os.path.lexists(dest)
+            existing = migration_signature(dest, name, payload, adoption.get(str(dest))) if adopting else signature(dest)
+            if (adopting and existing is None) or (not adopting and existing != expected):
+                raise ValueError(f'Unowned or drifted skill: {dest}')
             changes.append((dest, existing, payload))
         managed[name] = desired
     if retire:
@@ -243,9 +249,10 @@ def deployment_plan(source, root, home, agent_names, migrate=False, retire=(), o
                 raise ValueError(f'Not a supported legacy CORE alias: {dest}')
             if not os.path.lexists(dest):
                 continue
-            if not migratable(dest, dest.name, skills[dest.name]):
+            existing = migration_signature(dest, dest.name, skills[dest.name])
+            if existing is None:
                 raise ValueError(f'Refusing to retire an unverified alias: {dest}')
-            changes.append((dest, signature(dest), None))
+            changes.append((dest, existing, None))
     docs = {}
     obsolete_rules = obsolete_rules or {}
     if set(obsolete_rules).difference(targets):

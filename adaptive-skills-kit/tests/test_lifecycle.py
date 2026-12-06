@@ -198,6 +198,35 @@ class Lifecycle(unittest.TestCase):
         self.assertTrue(rules.read_bytes().startswith(original))
         self.assertEqual(self.cli('verify')['integrity'], 'OK')
 
+    def test_retire_alias_rejects_an_edit_after_inspection(self):
+        first = self.cli('apply', '--agents', 'codex')['transaction']
+        alias = self.home / '.codex/skills/pr-authoring'
+        payload = store.files(self.home / '.agents/skills/pr-authoring')
+        alias.parent.mkdir()
+        store.stage(alias, payload)
+        draft = alias / 'local-draft.txt'
+
+        def edit_after_scan(path, *args, **kwargs):
+            observed = store.files(path, *args, **kwargs)
+            if path == alias:
+                draft.write_bytes(b'Concurrent user edit.\n')
+            return observed
+
+        with patch.object(global_setup, 'files', side_effect=edit_after_scan):
+            error = self.cli('apply', '--agents', 'codex', '--migrate', '--retire-alias', str(alias), code=1)
+        self.assertIn('Target changed since planning', error)
+        self.assertEqual(draft.read_bytes(), b'Concurrent user edit.\n')
+        self.assertEqual({p.stem for p in (self.state / 'history').glob('*.json')}, {first})
+        self.assertFalse((self.state / 'pending.json').exists())
+
+        draft.unlink()
+        payload['SKILL.md'] = payload['SKILL.md'].replace(b'\n', b'\r\n')
+        (alias / 'SKILL.md').write_bytes(payload['SKILL.md'])
+        retired = self.cli('apply', '--agents', 'codex', '--migrate', '--retire-alias', str(alias))
+        self.assertFalse(alias.exists())
+        self.cli('rollback', retired['transaction'])
+        self.assertEqual(store.files(alias), payload)
+
     def test_bundle_packages_the_same_core_bytes_it_validated(self):
         with patch.object(catalog, 'files', wraps=catalog.files) as captured:
             _, packaged = global_setup.bundle(SOURCE)
