@@ -1,51 +1,51 @@
-# engineering-workflow-kit v1.0.0
+# engineering-workflow-kit
 
-新装或迁移用户级环境时使用[三套 Kit 的全局部署入口](../BOOTSTRAP.md)。已有部署计划和回滚状态仍可使用本文的单 Skill 部署工具。
+新装或升级用户级多端环境请优先使用[三套 Kit 全局部署入口](../BOOTSTRAP.md)（`tools/setup.py`）；旧版单 Skill 部署状态仍可通过本目录 `tools/deploy.py` 维护与回滚。
 
-Git 项目按[仓库与工作空间生命周期](engineering-workflow/references/lifecycle.md)完成同步、独立集成、实际部署验证、回滚、工作树归档及本地交接。
+Git 项目的上下游同步、隔离 Worktree 集成、运行态部署验证、回滚、工作树归档与本地交接见[仓库与工作空间生命周期](engineering-workflow/references/lifecycle.md)。
 
-跨项目、跨 Agent（Claude Code / Codex）、跨 OS（Windows / WSL）的最小工程闭环：风险路由（Fast/Standard/Critical）+ 证据绑定 + 机械检查。形态参照同级的 `pr-authoring-kit`：一个可部署的 skill 目录 + 说明；PR 阶段只交接给 `pr-authoring`，不复制、不改变其行为。
+本 Kit 提供跨项目、跨 Agent（Codex / Claude Code / OpenCode / Antigravity）、跨 OS（Windows / WSL）的最小工程闭环：**双维度风险路由 + 状态与输入绑定证据 + 机械守卫**。PR 起草与评审交接给同级 [pr-authoring-kit](../pr-authoring-kit/README.md)，能力缺口解析交接给 [adaptive-skills-kit](../adaptive-skills-kit/README.md)。
 
-## 目录
+## 目录结构
 
 ```text
-engineering-workflow/        # 唯一可部署单元（复制到各 skills 目录）
-  SKILL.md                   # 5.9 KB 路由入口：边界、风险路由、不可妥协项、工具
-  references/                # workflow / verification / correction-ladder / lessons，按需读取
-  templates/                 # task-card、delivery（仅两个）
-  scripts/ewk.py             # run / check / guard / route，stdlib Python ≥3.9
-tools/deploy.py              # 可逆部署：复制安装 + 带标记的指令块；apply / verify / rollback
-deploy/                      # plan.example.json（通用模板）与指令块；真实计划/状态/备份留在本机仓库之外
-tests/                       # 62 项：脚本、部署、skill 卫生（体积/可移植/链接/PR 契约不回退）
-reports/                     # 已脱敏的证据、决策、验证记录（不含本机路径与部署状态）
+engineering-workflow/             # 可部署 CORE Skill 单元（打包分发至各 Agent skills 目录）
+  SKILL.md                        # ~6.3 KB 常驻路由入口（单测硬预算 < 6,500 B）
+  references/                     # 按需参考：workflow / verification / specialized-methods / lifecycle / correction-ladder / lessons
+  templates/                      # 最小模板：task-card.md、delivery.md
+  scripts/ewk.py                  # run / check / guard / route（stdlib Python ≥3.9）
+  scripts/lifecycle.py            # inspect / integrate / deploy / gate / release / checkpoint / knowledge
+tools/deploy.py                   # 遗留单 Skill 可逆部署脚本（apply / verify / rollback）
+deploy/                           # 遗留模板 plan.example.json 与指令块
+tests/                            # 覆盖 ewk、lifecycle、deploy 与 skill 卫生（体积/可移植/链接）
+reports/                          # 脱敏运行验收与历史决策报告（不含本机路径与部署状态）
 ```
 
-## 使用
+## 核心用法
 
-- 默认：实质工程任务开始时 Agent 自动载入；你也可以直接说“按 engineering-workflow，Critical 档做”。不想要流程就说“直接做”。
-- 档位：Fast（文档/低风险小修）、Standard（一般功能/非平凡修复）、Critical（架构、并发、数据迁移、安全、发布）。`ewk.py route` 给建议，风险升高立即升档，降档要写理由。
-- 证据：`ewk.py run --evidence E.json --id unit -- <命令>`，交付前 `ewk.py check --evidence E.json --require unit`。代码一改旧 PASS 即 STALE。
-- 机械检查：`ewk.py guard --base <基线>`（或 `--worktree-only`、`--max-instruction-bytes <N>`）；项目配置放仓库根 `.ewk.json`：`{"protected_paths":[],"local_path_re":"","bases":[],"max_instruction_bytes":null,"instruction_files":["AGENTS.md","CLAUDE.md"]}`。
-- 扩展领域：在 `references/verification.md` 的领域表加一行，只写已被本机项目验证的能力；项目专属命令和不变量留在项目自己的 AGENTS.md / 脚本。
-- 部署：复制 `deploy/plan.example.json` 到仓库之外（如 `~/.ewk/plan.json`），把 `<ABS_PATH_TO>`、`<HOME>` 换成本机真实绝对路径（Windows 与 WSL 各用各自环境的路径与原生 Python）；先 `deploy.py apply --plan <plan> --state <state>`，状态文件与备份目录同样放在仓库之外（如 `~/.ewk/deployments/`），再 `verify`。目标指令文件不存在时会被创建，回滚时删除。
-- 升级：改源目录 → `python -m unittest discover -s tests` → `deploy.py apply`（用新的 `--state` 文件）→ `verify`。
-- 恢复：`deploy.py rollback --state <state.json>`；多次 apply 按相反顺序逐个回滚。`state` 已在 `.gitignore` 中排除；验证记录见 `reports/validation-and-deployment.md`。
+- **双维度路由（`ewk.py route`）**：按影响面与风险分级（`Fast / Standard / Critical`，不按行数），可选 `--task-type {bug,feature,perf,ui,concurrency,release}` 输出按需专项方法映射（见 [specialized-methods.md](engineering-workflow/references/specialized-methods.md)）；`concurrency` 与 `release` 禁止降档至 `Fast`。
+- **绑定证据（`ewk.py run` / `check`）**：
+  ```sh
+  python engineering-workflow/scripts/ewk.py run --evidence .ewk/ev.json --id unit --input build/app.bin -- <命令>
+  python engineering-workflow/scripts/ewk.py check --evidence .ewk/ev.json --require unit
+  ```
+  记录退出码、耗时、Git 状态指纹（含暂存/未跟踪/子模块）及可选 `--input` 外部文件哈希；任一工作树或输入变化立即使旧 PASS 失效。`append_evidence` 采用独占 `.tmp` 锁、重读前缀校验、`flush + fsync` 与 Windows 瞬时锁有界重试，防止并发写丢记录。
+- **机械守卫（`ewk.py guard`）**：
+  ```sh
+  python engineering-workflow/scripts/ewk.py guard --base origin/main
+  python engineering-workflow/scripts/ewk.py guard --worktree-only --max-instruction-bytes 2500 --strict-instruction-inventory
+  ```
+  读取仓库根 `.ewk.json`（`protected_paths`、`local_path_re`、`bases`、`max_instruction_bytes`、`instruction_files`、`strict_instruction_inventory`），拦截受保护路径误改、`U+FFFD` 乱码、疑似密钥、本机路径、非 ASCII `.ps1` 缺 BOM、`.ps1` 混用 CRLF/LF、PS 5.1 原生命令 `Stop` / 缺 `$global:LASTEXITCODE = 0` 重置 / `$null` fail-open 陷阱、非 `.ps1` 代码/配置新增 UTF-8 BOM、根指令超字节预算及未审查指令文件扩散。
+- **仓库生命周期（`lifecycle.py`）**：开工与恢复执行 `inspect --event start|resume`（并发只读 Git 探测）；交付前按适用范围执行 `gate`。
 
-## 兼容矩阵
+## 兼容矩阵与验证
 
-| 目标 | 状态 | 证据 |
-|---|---|---|
-| Claude Code · Windows | 已部署；本会话 skill 清单已出现该 skill（自动发现生效） | `reports/validation-and-deployment.md` |
-| Claude Code · WSL | 已部署；`verify` OK；无头触发测试 BLOCKED（登录过期） | 同上 |
-| Codex · Windows / WSL | 已复制到 `~/.agents/skills` 并在 AGENTS.md 加路由块；Codex 自动发现 NOT_RUN（本机 PATH 无 codex CLI，未做 app-server 发现检查） | 同上 |
-| 其他 Agent | 手动：把 `SKILL.md` 内容或路径交给它，脚本独立可用 | — |
-| Python | 3.12（Windows）、3.14（WSL）测试通过；CI 覆盖 3.9 与 3.13（以最新 Actions 结果为准） | 测试输出 |
+- **全局适配器**：Windows（Codex、Claude Code、OpenCode、Antigravity）与 WSL（Codex、Claude Code、Antigravity）均通过 `tools/setup.py verify` 与隔离 HOME 升级/回滚验收；Windows 与 WSL 原生 Codex 会话亦已完成 3/3 CORE 自动发现与小修任务实测（详见 [operational.md](reports/operational.md)）。
+- **Python 与 CI**：标准库 Python 3.9+；GitHub Actions 四矩阵覆盖 `ubuntu-22.04` / `windows-latest` × Python `3.9` / `3.13`（`-W error::ResourceWarning`）。
 
-## 已知限制
+## 已知边界
 
-- 状态指纹不覆盖 `.gitignore` 忽略的文件；命令若改动工作树，`run` 会把 PASS 降为 FAIL。
-- deploy 对正常异常和 Ctrl-C 会保存部分状态以便回滚；进程被强杀、断电等不保证可恢复（不做事务日志），此时先 `verify` 再人工检查 `*.ewk-old` / `*.ewk-new` 残留。
-- deploy 遇到目标是符号链接/junction 会拒绝，不会替换。
-- `ewk.py` 的 evidence 是“状态绑定与一致性检查”，不是密码学证明，记录可被手工改写；多个 Agent 并行时各自使用独立的 `--evidence` 文件，工具不做并发写入协调。
-- `route` 只是路径+标志的启发式建议。
-- 本 kit 没有测量过“用它是否让任务更快/缺陷更少”：只有部署与行为层面的离线证据，见报告。
+- 未显式通过 `--input FILE` 绑定的 `.gitignore` 忽略文件不参与默认 Git 状态指纹；若验证命令自身修改了工作树，`ewk run` 会拒绝记录为 PASS。
+- `ewk.py` 证据提供状态绑定与一致性检查，不是防宿主操作者篡改的密码学证明；多 Agent 并行任务建议各自使用独立证据文件。
+- `route` 仅提供启发式风险建议，新发现的真实风险须由执行方即时升档。
+- 遗留单 Skill `tools/deploy.py` 不含事务日志；新部署请统一使用 `tools/setup.py`（支持原子日志与漂移安全回滚）。

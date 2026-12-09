@@ -631,6 +631,55 @@ class TestGuard(Repo):
                 self.assertIn("fail-open", rf.stdout)
                 os.unlink(p)
 
+        # Negative 3: invokes native '& $...' + checks $LASTEXITCODE without resetting $LASTEXITCODE = 0
+        self.write("no_reset.ps1", (
+            "$ErrorActionPreference = 'Continue'\n"
+            "& $dotnet test\n"
+            "if ($null -eq $LASTEXITCODE) { exit 1 }\n"
+            "exit $LASTEXITCODE\n"
+        ))
+        rn = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(rn.returncode, 1, rn.stdout)
+        self.assertIn("resetting $global:LASTEXITCODE = 0", rn.stdout)
+        os.unlink(os.path.join(self.repo, "no_reset.ps1"))
+
+    def test_code_bom_rejected_but_preexisting_base_bom_preserved(self):
+        # Pre-existing UTF-8 BOM file committed in base is preserved unless another file introduces BOM.
+        self.write("legacy.py", b"\xef\xbb\xbfprint('legacy')\n", mode="wb")
+        git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "legacy bom")
+        self.branch()
+        self.write("legacy.py", b"\xef\xbb\xbfprint('legacy updated')\n", mode="wb")
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--base", "base").returncode, 0)
+        # Newly introduced UTF-8 BOM in code/config fails guard.
+        self.write("new_mod.py", b"\xef\xbb\xbfprint('oops')\n", mode="wb")
+        r = ewk("guard", "--repo", self.repo, "--base", "base")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("UTF-8 BOM", r.stdout)
+        os.unlink(os.path.join(self.repo, "new_mod.py"))
+
+    def test_strict_instruction_inventory_rejects_unreviewed_files(self):
+        self.write("AGENTS.md", "lean root\n")
+        self.write(".ewk.json", json.dumps({
+            "max_instruction_bytes": 200,
+            "instruction_files": ["AGENTS.md"],
+            "strict_instruction_inventory": True,
+        }))
+        git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "strict inventory")
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        # Unreviewed nested CLAUDE.md and .cursor/rules/extra.md fail guard.
+        self.write("sub/CLAUDE.md", "shadow rules\n")
+        self.write(".cursor/rules/extra.md", "more rules\n")
+        r = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r.returncode, 1, r.stdout)
+        self.assertIn("sub/CLAUDE.md", r.stdout)
+        self.assertIn(".cursor/rules/extra.md", r.stdout)
+        os.unlink(os.path.join(self.repo, "sub", "CLAUDE.md"))
+        os.unlink(os.path.join(self.repo, ".cursor", "rules", "extra.md"))
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        # Invalid non-boolean strict_instruction_inventory fails closed with exit 2.
+        self.write(".ewk.json", json.dumps({"strict_instruction_inventory": "yes"}))
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 2)
+
     def test_instruction_byte_budget_config_cli_and_validation(self):
         self.write("AGENTS.md", "a" * 300 + "\n")
         git(self.repo, "add", "-A"); git(self.repo, "commit", "-qm", "agents")

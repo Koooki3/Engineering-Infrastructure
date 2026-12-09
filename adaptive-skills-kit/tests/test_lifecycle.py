@@ -668,6 +668,18 @@ sys.exit(skills.main(['--home', str(home), '--state', str(root), 'apply', '--age
         body.write_text(content, encoding='utf-8')
         bad_title = [sys.executable, str(tool), '--title', 'feat: bad \ufffd title', str(body)]
         self.assertNotEqual(subprocess.run(bad_title, capture_output=True, check=False, timeout=15).returncode, 0)
+        # Draft jargon leak and project-extensible --forbid-regex checks.
+        for leak in ('PR 草稿', '未推送', 'DO NOT MERGE'):
+            with self.subTest(leak=leak):
+                body.write_text(content.replace('Unit tests passed.', f'Unit tests passed ({leak}).'), encoding='utf-8')
+                self.assertNotEqual(subprocess.run(argv, capture_output=True, check=False, timeout=15).returncode, 0)
+        body.write_text(content.replace('Unit tests passed.', 'Ran dotnet build -p:NuGetAudit=false.'), encoding='utf-8')
+        forbid_cmd = [*argv, '--forbid-regex=-p:NuGetAudit=false|--disable-build-servers']
+        self.assertEqual(subprocess.run(forbid_cmd, capture_output=True, check=False, timeout=15).returncode, 1)
+        body.write_text(content, encoding='utf-8')
+        self.assertEqual(subprocess.run(forbid_cmd, capture_output=True, check=False, timeout=15).returncode, 0)
+        bad_rx = [*argv, '--forbid-regex', '[unclosed']
+        self.assertEqual(subprocess.run(bad_rx, capture_output=True, check=False, timeout=15).returncode, 2)
 
 
 if __name__ == '__main__':

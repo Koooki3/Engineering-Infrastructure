@@ -149,3 +149,17 @@ class TrustedCandidate(unittest.TestCase):
         bad_ps1 = self.commit("add unsafe ps1")
         report_ps1 = self.verify(bad_ps1, "FAIL", base=budget_base)
         self.assertTrue(any("ErrorActionPreference='Stop'" in item[0] for item in report_ps1["findings"]))
+        self.assertTrue(any("resetting $global:LASTEXITCODE = 0" in item[0] for item in report_ps1["findings"]))
+
+    def test_strict_instruction_inventory_and_code_bom_from_trusted_policy(self):
+        self.write(".ewk.json",
+                   '{"protected_paths":["frozen/"],"max_instruction_bytes":64,'
+                   '"instruction_files":["AGENTS.md"],"strict_instruction_inventory":true}\n')
+        self.write("AGENTS.md", "lean rules\n")
+        strict_base = self.commit("enable strict instruction inventory")
+        self.write("nested/CLAUDE.md", "unreviewed rules\n")
+        (self.source / "bom.py").write_bytes(b"\xef\xbb\xbfprint('hi')\n")
+        cand = self.commit("add unreviewed instruction and bom")
+        report = self.verify(cand, "FAIL", base=strict_base)
+        self.assertTrue(any("nested/CLAUDE.md" in item[0] for item in report["findings"]))
+        self.assertTrue(any("UTF-8 BOM" in item[0] for item in report["findings"]))

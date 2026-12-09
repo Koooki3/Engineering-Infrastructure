@@ -457,19 +457,36 @@ SECRET_RES = [
 ]
 TEXT_EXTS = {".md", ".txt", ".py", ".ps1", ".sh", ".cs", ".xaml", ".json", ".toml",
              ".yml", ".yaml", ".js", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go"}
+NO_BOM_EXTS = {".py", ".sh", ".json", ".toml", ".yml", ".yaml", ".cs", ".xaml", ".js", ".ts", ".jsx", ".tsx"}
 DEFAULT_BASES = ["upstream/dev", "origin/dev", "upstream/main", "origin/main", "main", "master"]
 DEFAULT_INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+INSTRUCTION_FILENAMES = {
+    "agents.md", "agents.override.md", "claude.md", "gemini.md",
+    "skill.md", ".cursorrules", "copilot-instructions.md",
+}
 PS1_NATIVE_CALL_RE = re.compile(r"&\s+\$[A-Za-z_]")
 PS1_STOP_PREF_RE = re.compile(r"\$ErrorActionPreference\s*=\s*['\"]Stop['\"]", re.IGNORECASE)
 PS1_CONT_PREF_RE = re.compile(
     r"\$ErrorActionPreference\s*=\s*['\"](?:Continue|SilentlyContinue)['\"]",
     re.IGNORECASE,
 )
+PS1_RESET_EXIT_RE = re.compile(r"\$(?:global:)?LASTEXITCODE\s*=\s*0\b", re.IGNORECASE)
 PS1_FAILOPEN_NULL_EXIT_RE = re.compile(
     r"(?:\$null\s*-eq\s*\$(?:global:)?LASTEXITCODE|\$(?:global:)?LASTEXITCODE\s*-eq\s*\$null)"
     r"[^\r\n{}]*\{(?:[^{}]{0,160}(?:=\s*0\b|(?:exit|return)\s+0\b)|\s*0\s*\})",
     re.IGNORECASE,
 )
+
+
+def is_agent_instruction_path(rel):
+    parts = [p.casefold() for p in rel.replace("\\", "/").split("/") if p]
+    if not parts:
+        return False
+    name = parts[-1]
+    parents = set(parts[:-1])
+    return (name in INSTRUCTION_FILENAMES
+            or (".github" in parents and "instructions" in parents)
+            or (".cursor" in parents and "rules" in parents))
 
 
 def _lines(b):
@@ -528,6 +545,12 @@ def cmd_guard(a):
         print("ewk guard: instruction_files must be a list of clean relative paths")
         return 2
     instruction_files = [path.replace("\\", "/") for path in instruction_files]
+    strict_inventory = a.strict_instruction_inventory
+    if not strict_inventory and "strict_instruction_inventory" in conf:
+        if type(conf["strict_instruction_inventory"]) is not bool:
+            print("ewk guard: strict_instruction_inventory must be a boolean")
+            return 2
+        strict_inventory = conf["strict_instruction_inventory"]
 
     def ok_ref(ref):
         r = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
@@ -564,6 +587,12 @@ def cmd_guard(a):
         patch += _lines(collect("diff", "-U0", "--no-ext-diff", "HEAD"))
         untracked = [x.decode("utf-8", "replace") for x in
                      collect("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if x]
+        repo_files = None
+        if strict_inventory:
+            tracked_all = [x.decode("utf-8", "replace") for x in
+                           collect("ls-files", "--cached", "-z").split(b"\0") if x]
+            repo_files = {p.replace("\\", "/") for p in (*tracked_all, *untracked)
+                          if os.path.isfile(os.path.join(root, p))}
     except RuntimeError as e:
         print(f"ewk guard: could not read changes ({e}); not a pass")
         return 2
@@ -592,6 +621,12 @@ def cmd_guard(a):
         with open(full, "rb") as f:
             return f.read()
 
+    base_ref = base or "HEAD"
+
+    def base_blob(rel):
+        r = git(root, "show", f"{base_ref}:{rel.replace(os.sep, '/')}")
+        return r.stdout if (r is not None and r.returncode == 0) else None
+
     fails = guard_findings(
         files,
         added,
@@ -600,6 +635,9 @@ def cmd_guard(a):
         worktree_blob,
         max_instruction_bytes=max_instruction_bytes,
         instruction_files=instruction_files,
+        strict_instruction_inventory=strict_inventory,
+        repo_files=repo_files,
+        read_base_blob=base_blob,
     )
     if fails:
         for what, fix in fails:
@@ -610,7 +648,8 @@ def cmd_guard(a):
 
 
 def guard_findings(files, added, protected, local_re, read_blob,
-                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES):
+                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES,
+                   strict_instruction_inventory=False, repo_files=None, read_base_blob=None):
     """Apply the same content rules to worktree files or committed Git blobs."""
     fails = []
 
@@ -636,6 +675,11 @@ def guard_findings(files, added, protected, local_re, read_blob,
         if "\ufffd" in text:
             bad(f"{rel} contains U+FFFD replacement characters (mojibake)",
                 "restore the damaged lines from the previous revision and re-edit with an encoding-safe tool")
+        if ext in NO_BOM_EXTS and blob.startswith(b"\xef\xbb\xbf"):
+            prev = read_base_blob(rel) if read_base_blob is not None else None
+            if not (prev is not None and prev.startswith(b"\xef\xbb\xbf")):
+                bad(f"{rel} introduces a UTF-8 BOM in a code/config file",
+                    "save as UTF-8 without BOM (BOM is only required for non-ASCII .ps1 files)")
         if ext == ".ps1":
             if any(ord(c) > 127 for c in text) and not blob.startswith(b"\xef\xbb\xbf"):
                 bad(f"{rel} has non-ASCII text but no UTF-8 BOM (Windows PowerShell 5.1 misreads it)",
@@ -645,11 +689,14 @@ def guard_findings(files, added, protected, local_re, read_blob,
                     "normalize line endings consistently across the .ps1 file (CRLF or LF)")
             ps1_code = _ps1_code(text)
             if "lastexitcode" in ps1_code.lower():
-                if (PS1_NATIVE_CALL_RE.search(ps1_code)
-                        and PS1_STOP_PREF_RE.search(ps1_code)
-                        and not PS1_CONT_PREF_RE.search(ps1_code)):
-                    bad(f"{rel} sets $ErrorActionPreference='Stop' around native command '& $...' without scoping 'Continue' (breaks PS 5.1 stderr/exit-code handling)",
-                        "temporarily set $ErrorActionPreference = 'Continue' around native commands and restore it in a finally block")
+                if PS1_NATIVE_CALL_RE.search(ps1_code):
+                    if (PS1_STOP_PREF_RE.search(ps1_code)
+                            and not PS1_CONT_PREF_RE.search(ps1_code)):
+                        bad(f"{rel} sets $ErrorActionPreference='Stop' around native command '& $...' without scoping 'Continue' (breaks PS 5.1 stderr/exit-code handling)",
+                            "temporarily set $ErrorActionPreference = 'Continue' around native commands and restore it in a finally block")
+                    if not PS1_RESET_EXIT_RE.search(ps1_code):
+                        bad(f"{rel} invokes native '& $...' and reads $LASTEXITCODE without resetting $global:LASTEXITCODE = 0 first",
+                            "set $global:LASTEXITCODE = 0 before invoking the native command so stale exit codes cannot leak")
                 if PS1_FAILOPEN_NULL_EXIT_RE.search(ps1_code):
                     bad(f"{rel} maps $null $LASTEXITCODE to 0 (fail-open exit code)",
                         "fail closed with a non-zero exit code when $LASTEXITCODE is $null")
@@ -669,9 +716,22 @@ def guard_findings(files, added, protected, local_re, read_blob,
     if max_instruction_bytes is not None:
         for rel in instruction_files:
             blob = read_blob(rel)
-            if blob is not None and len(blob) > max_instruction_bytes:
-                bad(f"{rel} is {len(blob)} bytes (exceeds max_instruction_bytes={max_instruction_bytes})",
-                    "keep root instructions lean; move enforceable checks into scripts/tests and details into on-demand references")
+            if blob is not None:
+                size = len(blob.replace(b"\r\n", b"\n"))
+                if size > max_instruction_bytes:
+                    bad(f"{rel} is {size} bytes (exceeds max_instruction_bytes={max_instruction_bytes})",
+                        "keep root instructions lean; move enforceable checks into scripts/tests and details into on-demand references")
+    if strict_instruction_inventory:
+        if repo_files is None:
+            bad("strict_instruction_inventory requested without repository file inventory",
+                "provide full repository file inventory to guard_findings")
+        else:
+            reviewed = {path.replace("\\", "/") for path in instruction_files}
+            discovered = {path.replace("\\", "/") for path in repo_files if is_agent_instruction_path(path)}
+            unreviewed = sorted(discovered - reviewed)
+            if unreviewed:
+                bad(f"unreviewed agent instruction files outside instruction_files: {', '.join(unreviewed)}",
+                    "remove/archive redundant instruction files or explicitly add reviewed entries to instruction_files in .ewk.json")
     return fails
 
 
@@ -784,6 +844,8 @@ def main(argv=None):
     g.add_argument("--worktree-only", action="store_true")
     g.add_argument("--max-instruction-bytes", type=int, default=None,
                    help="optional max byte budget for root instruction files (overrides .ewk.json)")
+    g.add_argument("--strict-instruction-inventory", action="store_true",
+                   help="fail if any tracked/untracked agent instruction file exists outside instruction_files")
     t = sp.add_parser("route", help="advisory risk tier")
     t.add_argument("--files-from", default="", help="file with one changed path per line, or - for stdin")
     t.add_argument("--task-type", choices=TASK_TYPES, default="",

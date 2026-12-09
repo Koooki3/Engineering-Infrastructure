@@ -24,6 +24,7 @@ PLACEHOLDERS = [
 LOCAL_PATH_RE = re.compile(
     r"((?<![\w])[A-Za-z]:[\\/]|file://|(?<![\w/.-])/(tmp|home|mnt|Users|var)/|\blocalhost\b|127\.0\.0\.1|\[::1\])"
 )
+DRAFT_LEAK_RE = re.compile(r"(?:PR\s*草稿|未开\s*PR|未推送|\bDO NOT MERGE\b|\bWIP DRAFT\b)", re.IGNORECASE)
 IMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]*)")
 FOOTER_RE = re.compile(r"(?i)generated with|co-authored-by|assisted-by|disclosure")
 
@@ -53,8 +54,18 @@ def main():
                     help="Target forbids Chinese: no CJK allowed in body")
     ap.add_argument("--allow-local-paths", action="store_true",
                     help="Pre-upload body that references --attach inputs")
+    ap.add_argument("--forbid-regex", action="append", default=[], metavar="REGEX",
+                    help="Reject matching text in title or body (repeatable; e.g. internal flags or branch names)")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+    forbid_res = []
+    for raw_pat in args.forbid_regex:
+        try:
+            forbid_res.append(re.compile(raw_pat, re.IGNORECASE))
+        except re.error as exc:
+            print(f"ERROR: invalid --forbid-regex {raw_pat!r}: {exc}")
+            return 2
 
     errors, warns = [], []
     err = lambda m: errors.append(m)
@@ -73,6 +84,11 @@ def main():
             err("title: no emoji")
         if "\ufffd" in t:
             err("title: contains U+FFFD replacement character (mojibake)")
+        if DRAFT_LEAK_RE.search(t):
+            err(f"title: contains draft/internal leak wording: {DRAFT_LEAK_RE.search(t).group(0)}")
+        for rx in forbid_res:
+            if rx.search(t):
+                err(f"title: matches forbidden pattern: {rx.pattern}")
         if len(t) > 100:
             err(f"title: {len(t)} chars, keep under 100")
         elif len(t) > 72:
@@ -83,6 +99,9 @@ def main():
     for i, line in enumerate(lines):
         if "\ufffd" in line:
             err(f"line {i + 1}: contains U+FFFD replacement character (mojibake)")
+        for rx in forbid_res:
+            if rx.search(line):
+                err(f"line {i + 1}: matches forbidden pattern: {rx.pattern}")
     prose, open_fence, fences = strip_fences(lines)
     if open_fence:
         err(f"line {open_fence[2] + 1}: unclosed code fence")
@@ -156,6 +175,9 @@ def main():
         m = LOCAL_PATH_RE.search(l)
         if m and not args.allow_local_paths:
             err(f"line {i + 1}: local path or host in body: {m.group(0)}")
+        dm = DRAFT_LEAK_RE.search(l)
+        if dm:
+            err(f"line {i + 1}: draft/internal leak wording in body: {dm.group(0)}")
     for i, l in prose:
         for alt, url in IMG_RE.findall(l):
             if not alt.strip():

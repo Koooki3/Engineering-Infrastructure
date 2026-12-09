@@ -1,5 +1,26 @@
 # Changelog
 
+## Field-distilled guardrails and documentation refresh
+
+- Extend `ewk.py guard` and `tools/verify_candidate.py` with PS 5.1 `$global:LASTEXITCODE = 0` reset checks around `& $...`, newly introduced UTF-8 BOM rejection on non-`.ps1` code/config files (preserving pre-existing base BOMs), LF-normalized `max_instruction_bytes` checks, and optional `strict_instruction_inventory` to reject unreviewed agent instruction files outside `instruction_files`.
+- Extend `pr-authoring/tools/lint_pr_body.py` with built-in draft-leak checks (`PR 草稿`, `未推送`, `未开 PR`, `DO NOT MERGE`, `WIP DRAFT`) and repeatable `--forbid-regex` for project-specific forbidden patterns.
+- Distill dual-project blinded ablation, integration re-verification, target-branch `base` verification, and Windows sandbox/isolated-desktop boundaries into `references/lessons.md`.
+- Refresh `README.md`, `README.zh-CN.md`, `BOOTSTRAP.md`, `OPTIMIZE.md`, `engineering-workflow-kit/README.md`, and `pr-authoring-kit/README.md` to reflect current architecture, atomic filesystem requirements, verification commands, and measured evidence.
+
+## PS 5.1 hygiene, instruction budget, and PR path lint (`2d79d28`)
+
+- Add deterministic `.ps1` guardrails in `ewk.py guard` for mixed CRLF/LF line endings, `$ErrorActionPreference='Stop'` around native commands without scoped `'Continue'`, and fail-open `$null -eq $LASTEXITCODE -> 0`.
+- Add optional `--max-instruction-bytes` / `.ewk.json` `max_instruction_bytes` and `instruction_files` enforcement in `ewk.py guard` and `tools/verify_candidate.py`.
+- Harden `lint_pr_body.py` against forward-slash Windows drive paths and `U+FFFD` mojibake in titles and bodies.
+
+## Atomic no-clobber transactions, CLI hot-path speedups, and formal invariants (`d4c9a56` / `20ccd27`)
+
+- Enforce strict fail-closed OS-atomic no-clobber moves in `store.py` (`os.rename` on Windows NTFS, `renameat2(RENAME_NOREPLACE)` on Linux), removing non-atomic `os.link + os.unlink` and `lexists + os.replace` fallbacks.
+- Harden `ewk.py:append_evidence` with `flush() + os.fsync()` and bounded Windows transient-lock retries.
+- Parallelize read-only Git queries in `lifecycle.py:topology` and `ewk.py:state_id`, stream SHA-256 tree hashing in `store.py` with unified `_ignored_entry` (`.pyc` suffix parity), and cache ancestor path checks in `global_setup.py`.
+- Remove six unreferenced legacy diagrams and strip an opaque alpha channel from `ei-eval-pilot.png` (`-15.85%` source repo size at `d4c9a56`).
+- Add layered formal models, negative controls, and explicit counterexamples in `tools/test_invariants.py` and `tools/test_recovery_model.py`, paired with real filesystem crash/no-clobber regressions in `tools/test_transaction_crashes.py`.
+
 ## Distribution integrity follow-up
 
 - Preserve the original bytes of both bundled PNG assets. Compare installed images with their source files in the offline maintenance test.

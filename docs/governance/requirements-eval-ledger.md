@@ -74,6 +74,7 @@ EI 坚持**以风险等级（Fast / Standard / Critical）为主轴**，在 Post
 | `store.py` 审计发现的 `replace(..., vacant=True)` 非原子 TOCTOU 与非原子回退（F26 / F28） | Windows 仅用 OS 原子 `os.rename`，Linux 仅用 `renameat2(RENAME_NOREPLACE)`；严禁静默退化到 `os.link+unlink` 或 `lexists+os.replace`，底层文件系统不支持（如 WSL 9p `/mnt/d` 返回 `EINVAL`）时安全阻塞（fail-closed）；[真实事务回归](../../tools/test_transaction_crashes.py)覆盖文件/空目录 no-clobber、外部新建保护、原语不可用阻塞与日志发布失败干净回滚，[状态机模型](../../tools/test_recovery_model.py)含非原子替换与 `link+unlink` 双日志反例。 |
 | `store.py` 流式目录摘要与 `files()` 过滤语义对齐（F27） | 提取共用 `_ignored_entry(path)`（`path.name == "__pycache__" or path.suffix == ".pyc"`），消除对名为 `.pyc` 普通文件的语义偏差；[真实事务回归](../../tools/test_transaction_crashes.py)与[L3 实现检查](../../tools/test_invariants.py)验证 `signature(T) == ["tree", fingerprint(files(T))]`（含 `.pyc`、`.env.pyc`、`.hidden`、嵌套空目录与字节码变更）。 |
 | `ewk.py:append_evidence` 落盘缺 `fsync` 与 Windows 瞬时文件锁重试 | 补齐 `flush+fsync` 与有界 `winerror in {5, 32, 33}` 重试；[证据回归](../../engineering-workflow-kit/tests/test_ewk.py)验证瞬时锁失败后记录保留并成功追加。 |
+| 实机多项目（BrimDeck 18 次盲法消融 + RI 9 次盲法消融）暴露的 PS 5.1 `$LASTEXITCODE` 未重置、非 `.ps1` 代码误带 UTF-8 BOM、未审查指令文件扩散与 PR 内部草稿/构建参数泄露 | `ewk.py guard` 与 `verify_candidate.py` 补齐 `$global:LASTEXITCODE = 0` 重置检查、`NO_BOM_EXTS` 新增 BOM 拦截、可选 `strict_instruction_inventory` 严格指令盘点与 LF 归一化字节预算；`lint_pr_body.py` 新增内部草稿词拦截与可重复 `--forbid-regex`；[EWK 回归](../../engineering-workflow-kit/tests/test_ewk.py)、[受信验收回归](../../tools/test_verify_candidate.py)与[生命周期回归](../../adaptive-skills-kit/tests/test_lifecycle.py)均覆盖正反例与 fail-closed 退出码。 |
 
 | 不变量或反例 | 证据与范围 |
 | --- | --- |

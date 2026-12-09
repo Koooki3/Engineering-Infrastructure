@@ -96,12 +96,15 @@ def verify(args):
     local_re = policy.get("local_path_re", "")
     max_instruction_bytes = policy.get("max_instruction_bytes")
     instruction_files = policy.get("instruction_files", ["AGENTS.md", "CLAUDE.md"])
+    strict_inventory = policy.get("strict_instruction_inventory", False)
     if not isinstance(protected, list) or not all(isinstance(path, str) and path for path in protected):
         raise ValueError("Invalid protected paths in the trusted policy")
     if not isinstance(local_re, str):
         raise ValueError("Invalid local path pattern in the trusted policy")
     if max_instruction_bytes is not None and (type(max_instruction_bytes) is not int or max_instruction_bytes <= 0):
         raise ValueError("Invalid max_instruction_bytes in the trusted policy")
+    if type(strict_inventory) is not bool:
+        raise ValueError("Invalid strict_instruction_inventory in the trusted policy")
     if (not isinstance(instruction_files, list)
             or not all(isinstance(path, str) and path.strip() and not os.path.isabs(path)
                        and not re.match(r"^[A-Za-z]:", path)
@@ -126,20 +129,46 @@ def verify(args):
 
     needed_blobs = set(files) | (set(instruction_files) if max_instruction_bytes is not None else set())
     blob_ids = {}
-    if needed_blobs:
+    repo_files = set() if strict_inventory else None
+    if needed_blobs or strict_inventory:
         for entry in git("ls-tree", "-rz", args.candidate).split(b"\0"):
             if not entry:
                 continue
             metadata, name = entry.split(b"\t", 1)
             _, kind, oid = metadata.split()
             path = os.fsdecode(name)
-            if kind == b"blob" and path in needed_blobs:
-                blob_ids[path] = oid
+            if kind == b"blob":
+                if strict_inventory:
+                    repo_files.add(path)
+                if path in needed_blobs:
+                    blob_ids[path] = oid
     by_id = read_blobs(git, blob_ids.values())
     blobs = {path: by_id[oid] for path, oid in blob_ids.items()}
 
+    base_bom_candidates = {
+        path for path in files
+        if path in blobs and blobs[path][:3].tobytes() == b"\xef\xbb\xbf"
+    }
+    base_blobs = {}
+    if base_bom_candidates:
+        base_ids = {}
+        for entry in git("ls-tree", "-rz", args.base).split(b"\0"):
+            if not entry:
+                continue
+            metadata, name = entry.split(b"\t", 1)
+            _, kind, oid = metadata.split()
+            path = os.fsdecode(name)
+            if kind == b"blob" and path in base_bom_candidates:
+                base_ids[path] = oid
+        by_base_id = read_blobs(git, base_ids.values())
+        base_blobs = {path: by_base_id[oid] for path, oid in base_ids.items()}
+
     def read_blob(path):
         view = blobs.get(path)
+        return None if view is None else view.tobytes()
+
+    def read_base_blob(path):
+        view = base_blobs.get(path)
         return None if view is None else view.tobytes()
 
     findings = guard_findings(
@@ -150,6 +179,9 @@ def verify(args):
         read_blob,
         max_instruction_bytes=max_instruction_bytes,
         instruction_files=instruction_files,
+        strict_instruction_inventory=strict_inventory,
+        repo_files=repo_files,
+        read_base_blob=read_base_blob,
     )
     controls = {
         path: sha256(blobs[path]) if path in blobs else None
