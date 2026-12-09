@@ -2,7 +2,24 @@
 
 ## Current production baseline
 
-Windows and WSL deployed [`20ccd27`](https://github.com/Koooki3/Engineering-Infrastructure/commit/20ccd27b14b323eb2465a17158b2684928993981) from `main`. Both verified fingerprint `6265d180a6725cecd44535fd62fc7cf20dd9584e5b09a0c1b79437a356524ca4` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` (`d4c9a56`). Documentation commits can advance `main` while the verified production distribution stays in place.
+Windows and WSL deployed [`383034b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/383034baca58a141a8a259a02e2b6897a37f90a9) from `main`. Both verified fingerprint `8f3c4e4c50c41c4aa3d5a7e8e114efc75d375139d2b2e4b8597400df9fe4f52d` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ffce824e7d91053922747dcd929ca894a050986389acbfcc4d559116d206382d` (`2d79d28`). Documentation commits can advance `main` while the verified production distribution stays in place.
+
+| Host | Adapters verified | Repeat plan | Production rollback preflight |
+| --- | --- | --- | --- |
+| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 10 of 10 targets |
+| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
+
+Field observations from downstream projects (two independent blinded instruction ablations: 18 runs + 9 runs) and workstation runs were distilled into mechanical checks without expanding `engineering-workflow/SKILL.md` (`6,278` bytes, under the `6,500`-byte budget): `ewk.py guard` and `tools/verify_candidate.py` now enforce PS 5.1 `$global:LASTEXITCODE = 0` resets around native `& $...` calls, reject newly introduced UTF-8 BOMs in non-`.ps1` code/config files while preserving pre-existing base BOMs, normalize CRLF when enforcing `max_instruction_bytes`, and support opt-in `strict_instruction_inventory`; `lint_pr_body.py` adds built-in draft-leak checks and repeatable `--forbid-regex`. Both English and Chinese READMEs, kit READMEs, `BOOTSTRAP.md`, `OPTIMIZE.md`, and `CHANGELOG.md` were refreshed and checked for installed relative-link integrity.
+
+Both installed CLIs (Windows NTFS and WSL native ext4 `~/.engineering-infrastructure`) verified `integrity: OK` and `REPORT_ONLY`, with zero changes on repeat `plan`, and both hosts completed isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drills before production apply. Across `179` discovered test cases (`46` tools, `26` Adaptive Skills, `107` Engineering Workflow) with `-W error::ResourceWarning`, Windows passed `176` with `3` skips (`107` EWK: `104` passed, `3` skipped) and WSL passed `178` with `1` skip (`107` EWK: `106` passed, `1` skipped). Independent committed-object verification (`verify_candidate.py`, `OBSERVE`, `2d79d28 → 383034b`) reported zero guardrail findings and `REVIEW_REQUIRED` for the six updated control files. All four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48223802228)
+
+The 52-file shared runtime totals `776,993` logical bytes (reflecting the expanded documentation, guardrails, and tests bundled into runtime). Earlier workstation Codex G3 probes on `e8957b7` (`6265d180`) confirmed native 3/3 CORE discovery in empty and repository workspaces on both Windows (`codex-cli 0.174.0-alpha.17`, NTFS) and WSL (`codex-cli 0.172.0`, ext4), plus completion of a real small-fix task preserving user notes (`final_verifier_passed: true`, noting Windows skipped `lifecycle_inspect` and Linux skipped failing-test-first on the one-line fix). Fresh-session discovery checks were not re-run for `383034b`, and live model evaluation remains deferred. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
+
+## Prior production maintenance
+
+Windows and WSL previously deployed [`2d79d28`](https://github.com/Koooki3/Engineering-Infrastructure/commit/2d79d28f10515a45264572865da004fc76abd228) (`ffce824e7d91053922747dcd929ca894a050986389acbfcc4d559116d206382d`), adding PS 5.1 mixed-EOL / `Stop`-preference / fail-open `$null` exit checks, optional `--max-instruction-bytes`, and `lint_pr_body.py` forward-slash path & `U+FFFD` checks.
+
+Before that, Windows and WSL deployed [`20ccd27`](https://github.com/Koooki3/Engineering-Infrastructure/commit/20ccd27b14b323eb2465a17158b2684928993981) from `main`. Both verified fingerprint `6265d180a6725cecd44535fd62fc7cf20dd9584e5b09a0c1b79437a356524ca4` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` (`d4c9a56`).
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- |
@@ -13,9 +30,7 @@ Windows and WSL deployed [`20ccd27`](https://github.com/Koooki3/Engineering-Infr
 
 The 52-file shared runtime totals `740,760` logical bytes (`-255` bytes vs `d4c9a56`, `+7,037` bytes / `+0.96%` vs `b289270`). Windows `setup.py verify` re-checked at `300.4 ms [290.1, 607.9]` median across seven runs after unifying `_ignored_entry`. Formal checks in `tools/test_invariants.py` and `tools/test_recovery_model.py` distinguish L1 specification enumerations, L2 finite-state protocol models, mathematical/protocol counterexamples (including F28 dual-journal `link + unlink`), and L3 real-implementation controls. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
 
-## Prior production maintenance
-
-Windows and WSL previously deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`).
+Windows and WSL earlier deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`).
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
 | --- | --- | --- | --- |
