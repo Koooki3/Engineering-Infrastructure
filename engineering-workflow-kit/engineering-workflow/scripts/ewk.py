@@ -431,7 +431,10 @@ def cmd_check(a):
                             problems.append(f"{rid}: STALE input {name!r}; re-run")
                 except ValueError as err:
                     problems.append(f"{rid}: STALE input; {err}")
-    for rid in [x for x in (a.require or "").split(",") if x]:
+    for rid in (item for group in a.require for item in group.split(",")):
+        if not rid.strip():
+            problems.append("--require needs a nonempty ID in every position")
+            continue
         r = seen.get(rid)
         if r is None:
             problems.append(f"{rid}: required check has no record (NOT_RUN)")
@@ -846,7 +849,7 @@ def main(argv=None):
     c = sp.add_parser("check", help="validate evidence against current state")
     c.add_argument("--evidence", required=True)
     c.add_argument("--repo", default=".")
-    c.add_argument("--require", default="", help="comma-separated ids that must be PASS")
+    c.add_argument("--require", action="append", default=[], help="required PASS IDs, comma-separated or repeated")
     c.add_argument("--allow-unbound", action="store_true", help="accept PASS records with no git state (non-git dirs)")
     g = sp.add_parser("guard", help="mechanical diff checks")
     g.add_argument("--repo", default=".")

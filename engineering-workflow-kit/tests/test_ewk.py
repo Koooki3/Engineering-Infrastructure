@@ -225,6 +225,21 @@ class TestRunCheck(Repo):
         r = ewk("check", "--evidence", self.ev, "--repo", self.repo, "--require", "unit")
         self.assertEqual(r.returncode, 1)
 
+    def test_required_ids_cannot_disappear(self):
+        jdump(self.ev, {"records": []})
+        check = ("check", "--evidence", self.ev, "--repo", self.repo)
+        for value in ("", ",", " ", ",,"):
+            with self.subTest(value=value):
+                self.assertEqual(ewk(*check, "--require", value).returncode, 1)
+        self.assertEqual(ewk("run", "--repo", self.repo, "--evidence", self.ev, "--id", "batch",
+                             "--", sys.executable, "-c", "import subprocess,sys; "
+                             "subprocess.call([sys.executable,'-c','exit(1)']); print('subcheck')").returncode, 0)
+        self.assertEqual(ewk(*check, "--require", "batch").returncode, 0)
+        self.assertEqual(ewk(*check, "--require", "subcheck").returncode, 1)
+        for value in ("batch,", "subcheck", "batch,,batch"):
+            with self.subTest(value=value):
+                self.assertEqual(ewk(*check, "--require", value, "--require", "batch").returncode, 1)
+
     def test_missing_or_corrupt_evidence_is_exit_2(self):
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 2)
         jdump(self.ev, None, raw="{not json")

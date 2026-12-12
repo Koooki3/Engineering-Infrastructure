@@ -484,12 +484,18 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.assertEqual(self.cli('knowledge', 'lesson', '--from-json', str(source))['status'], 'PROPOSED')
         self.cli('knowledge', 'duplicate', '--from-json', str(source), blocked=True)
         evidence = self.root / 'checks.json'
+        evidence.write_text('{"records":[]}')
+        self.cli('knowledge', 'lesson', '--evidence', str(evidence), '--require', ',', blocked=True)
+        self.assertEqual(self.cli('knowledge', 'lesson')['status'], 'PROPOSED')
+        self.cli('promotion-plan', 'lesson', '--summary', 'Check the named evidence.', blocked=True)
         artifact = self.root / 'artifact.bin'
         artifact.write_bytes(b'verified')
         subprocess.run([sys.executable, '-B', str(CLI.with_name('ewk.py')), 'run', '--evidence', str(evidence),
                         '--id', 'verified', '--input', str(artifact), '--',
                         sys.executable, '-c', 'print("green")'],
                        check=True, capture_output=True, cwd=self.repo, timeout=30)
+        self.cli('knowledge', 'lesson', '--evidence', str(evidence),
+                 '--require', 'missing', '--require', 'verified', blocked=True)
         self.assertEqual(self.cli('knowledge', 'lesson', '--evidence', str(evidence),
                                   '--require', 'verified')['status'], 'VERIFIED')
         proposal = self.cli('promotion-plan', 'lesson', '--summary', 'Verify inputs before reuse.')

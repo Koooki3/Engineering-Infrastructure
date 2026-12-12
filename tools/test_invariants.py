@@ -390,6 +390,11 @@ class RealImplementationInvariantTests(unittest.TestCase):
             # Valid unbound PASS succeeds (positive control).
             valid = {"id": "t1", "cmd": ["python", "-V"], "exit_code": 0, "status": "PASS", "state": None}
             self.assertEqual(run_check([valid]), 0)
+            # Every selector must name a PASS, even between consecutive delimiters.
+            for length in range(1, 4):
+                for ids in product(("t1", "missing", "", " "), repeat=length):
+                    result = run_check([valid], require=",".join(ids))
+                    self.assertEqual(result == 0, set(ids) == {"t1"}, ids)
             # Empty records must fail.
             self.assertNotEqual(run_check([]), 0)
             # Every non-PASS status must fail even if exit_code == 0.

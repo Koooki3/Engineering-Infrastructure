@@ -1017,7 +1017,7 @@ def parser():
         if name == 'knowledge':
             cmd.add_argument('--archive', action='store_true')
             cmd.add_argument('--evidence', type=Path)
-            cmd.add_argument('--require')
+            cmd.add_argument('--require', action='append', default=[])
     subs.add_parser('runtime')
     promote = subs.add_parser('promotion-plan')
     promote.add_argument('task')
@@ -1073,7 +1073,8 @@ def main(argv=None):
                 elif args.op == 'checkpoint':
                     result = checkpoint(cwd, state, name, args.from_json)
                 elif args.op == 'knowledge':
-                    result = knowledge(cwd, state, name, args.from_json, args.archive, args.evidence, args.require)
+                    result = knowledge(cwd, state, name, args.from_json, args.archive, args.evidence,
+                                       ','.join(args.require))
                 elif args.op == 'contract':
                     task = mapping(record) if name else None
                     if not task or not args.from_json:
