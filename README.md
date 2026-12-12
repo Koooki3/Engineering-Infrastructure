@@ -1,32 +1,16 @@
 # Engineering-Infrastructure
 
-[简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Try it](#see-a-check-go-stale) · [Results](#measured-results) · [Verification](#verification)
 
-**A shared, portable engineering control plane that takes coding agents from a code change to verified, reversible delivery.**
+**Your agent says the tests passed. Are you running the version it tested?**
 
-![From change to verified delivery. Inspect the workspace, verify the result, and deliver with a recovery path.](docs/diagrams/engineering-infrastructure.png)
+Engineering-Infrastructure (EI) connects a Git checkout, the inputs a check used and the artifact that actually runs. Install once in each Windows or WSL user environment. Projects keep their own build commands, tests and release policies.
 
-Install once per user environment (Windows and WSL independently). Codex, Claude Code, OpenCode, and Antigravity share the same three CORE Kits through their native discovery paths, while each repository keeps its own domain rules, tests, and deployment commands. Zero third-party Python dependencies (`stdlib` Python 3.9+).
-
-[Quick start](#quick-start) · [Architecture](#architecture) · [Guarantees & guardrails](#guarantees--guardrails) · [Measured results](#measured-results) · [Verification](#verification) · [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md)
-
-## Why Engineering-Infrastructure
-
-Coding agents routinely pass local unit tests while missing real delivery failures: an upstream branch moved mid-task, an ignored build artifact went stale, a PowerShell helper swallowed an exit code, an unreviewed instruction file crept into context, or an interrupted update left half-written global files. Engineering-Infrastructure turns those failure modes into **deterministic CLI checks, state-bound evidence receipts, and recoverable filesystem transactions** instead of relying on bloated prompt prose.
-
-## Architecture
-
-| Kit | Responsibility | Key Entrypoints |
-| --- | --- | --- |
-| [Engineering Workflow](engineering-workflow-kit/README.md) | Two-dimensional routing (`Task Type × Risk Tier`), state- and input-bound verification (`run`/`check`), mechanical diff/instruction guardrails (`guard`), isolated worktree integration, runtime verification, and recovery. | `SKILL.md` (~6.3 KB) · `scripts/ewk.py` · `scripts/lifecycle.py` · `references/specialized-methods.md` |
-| [Adaptive Skills](adaptive-skills-kit/README.md) | Reuse native/installed capabilities first, consult a hash-pinned 20-entry catalog when gaps remain, stage candidates outside discovery, and manage atomic global bootstrap/rollback. | `tools/setup.py` · `skills-registry.json` · `skills-lock.json` · [Skills reference](adaptive-skills-kit/skills%20reference.md) |
-| [PR Authoring](pr-authoring-kit/README.md) | Evidence-driven bilingual PR planning, drafting, and review respecting upstream policies, paired with an offline PR linter. | `SKILL.md` · `tools/lint_pr_body.py` |
-
-Default context stays intentionally lean: bootstrap injects a short managed block into each selected agent's global instruction file, the always-loaded `engineering-workflow/SKILL.md` stays under a 6,500-byte test budget, and specialized methods (`Hillclimb`, `Project-local Verification`, `Interrogate`, `Formal Verification`) load only on demand. Machine-local state, inventories, and rollback backups stay outside Git.
+![Inspect the workspace, verify the result, then deliver with a recovery path.](docs/diagrams/engineering-infrastructure.png)
 
 ## Quick start
 
-Use a reviewed checkout and native Python 3.9+ on each OS environment (Windows NTFS and WSL native Linux ext4 independently). Select only the agents you use:
+From a reviewed checkout, use Python 3.9+ and Git 2.31+. The CLI uses the Python standard library. Select the agents you use and review the paths in the plan before applying.
 
 ```sh
 python tools/setup.py plan --agents codex claude opencode antigravity
@@ -34,37 +18,71 @@ python tools/setup.py apply --agents codex claude opencode antigravity
 python tools/setup.py verify
 ```
 
-- **Filesystem requirement**: Deployment transactions require OS-atomic no-clobber moves (`os.rename` on Windows NTFS; `renameat2(RENAME_NOREPLACE)` on Linux/WSL ext4/xfs/tmpfs). On WSL, keep `--state` on a native Linux filesystem such as the default `~/.engineering-infrastructure` rather than `/mnt/*` (WSL 9p rejects `RENAME_NOREPLACE` with `EINVAL`, and `store.py` fails closed).
-- **Bind external build inputs**: When a check depends on an ignored build output or external script, bind it with `ewk.py run --input FILE` so any later byte change invalidates the receipt.
-- **Keep root instructions lean**: Configure `max_instruction_bytes`, `instruction_files`, and optional `strict_instruction_inventory: true` in `.ewk.json` so `ewk.py guard` blocks instruction bloat and unreviewed instruction file sprawl.
+Look for `integrity: OK`, then repeat the plan and expect `changes: []`. Open a fresh agent session in an empty folder and check for the three Skills below. On WSL, keep state on a native filesystem that supports atomic no-replace moves.
 
-See [BOOTSTRAP](BOOTSTRAP.md) for discovery paths, migration, and rollback, and [OPTIMIZE](OPTIMIZE.md) for ongoing maintenance.
+[Paths and migration](BOOTSTRAP.md) · [Maintenance and rollback](OPTIMIZE.md)
+
+## Architecture
+
+| Skill | When to use it |
+| --- | --- |
+| [engineering-workflow](engineering-workflow-kit/README.md) | Fix a bug or deploy a build. Risk level, working tree, named checks and runtime identity |
+| [adaptive-skills](adaptive-skills-kit/README.md) | Find a missing capability. Installed matches, source pins and review requirements |
+| [pr-authoring](pr-authoring-kit/README.md) | Prepare a contribution. Upstream conventions, bilingual copy and offline lint |
+
+A small fix can take the fast path. A deployment needs a project contract with build, test, install and probe commands. The [lifecycle guide](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) shows how to bind a running instance to its candidate and recover a previous version.
+
+## See a check go stale
+
+A build input can change while Git stays clean. EI can record its SHA-256 alongside a command result and compare it again before delivery.
+
+```mermaid
+flowchart LR
+  A["Run check"] --> B["Save input hash"]
+  B --> C{"Same bytes?"}
+  C -->|Yes| D["PASS"]
+  C -->|No| E["STALE"]
+  classDef ok fill:#ccfbef,stroke:#087663,color:#06483c
+  classDef stale fill:#fff0d5,stroke:#a9530b,color:#713503
+  class D ok
+  class E stale
+```
+
+In a **disposable, fresh clone** run these commands from the root, stopping on any unexpected error. Both numbers are valid JSON. The first check passes. After `1` becomes `10`, the last command reports `STALE input` and exits 1. Both demo files are ignored by Git.
+
+```sh
+cd engineering-workflow-kit/engineering-workflow/scripts
+python -c "open('evidence-data.json','x').write('1')"
+python -B ewk.py run --id parse --evidence evidence-demo.json --input evidence-data.json -- python -m json.tool evidence-data.json
+python -B ewk.py check --evidence evidence-demo.json --require parse
+python -c "open('evidence-data.json','a').write('0')"
+python -B ewk.py check --evidence evidence-demo.json --require parse
+```
+
+Use a new evidence file for the next verification cycle. Give independent steps their own IDs and require each one. A batch exit code alone cannot establish which steps passed.
 
 ## Guarantees & guardrails
 
-- **Fail-closed atomic transactions**: `store.py` journals every global deployment and rollback, validates pre/post signatures, isolates drifted targets during recovery, and refuses to silently downgrade to non-atomic `link + unlink` or `lexists + os.replace`.
-- **Mechanical repository guardrails (`ewk.py guard`)**: Blocks protected-path edits, `U+FFFD` mojibake, secrets, machine-local paths, non-ASCII `.ps1` without UTF-8 BOM, mixed CRLF/LF `.ps1`, PS 5.1 `$ErrorActionPreference='Stop'` / missing `$LASTEXITCODE = 0` reset / fail-open `$null` exit traps, newly introduced UTF-8 BOM in code/config files, oversized root instructions (`--max-instruction-bytes`), and unreviewed instruction files (`--strict-instruction-inventory`).
-- **Offline PR hygiene (`lint_pr_body.py`)**: Checks Conventional Commit titles, bilingual layout, placeholders, `U+FFFD`, local paths (backslash and forward-slash Windows drives), internal draft leaks, and repeatable project-specific `--forbid-regex` rules.
-- **Layered verification models**: [Invariant & counterexample suite](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/tools/test_invariants.py) and [recovery model](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/tools/test_recovery_model.py) explicitly separate L1 specification enumerations, L2 finite-state BFS protocol models (with negative controls), mathematical/protocol counterexamples, and L3 real-implementation crash/filesystem regressions ([transaction crash suite](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/tools/test_transaction_crashes.py)).
-- **Independent committed-object review**: [verify_candidate.py](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/tools/verify_candidate.py) evaluates exact candidate commits from a bare repository against a pinned baseline `.ewk.json` policy and flags changes to verification controls as `REVIEW_REQUIRED`. [Review procedure](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md#独立验收)
+- **Repository** · Guard checks changed text for encoding errors, shell line endings and PowerShell exit handling. EI also inventories instruction files via `.ewk.json`. Other projects can opt in with `strict_instruction_inventory`.
+- **Skills** · The [catalog](adaptive-skills-kit/skills%20reference.md) distinguishes bundled, portable and local references. Default `REPORT_ONLY` keeps third-party activation subject to review.
+- **Recovery** · Global updates journal each managed change. Recovery assumes a single writer, private staging paths and atomic moves. Readers can see intermediate states. [Proofs and counterexamples](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md#现场反例与检查边界)
 
 ## Measured results
 
-- **Cross-platform CI & lifecycle verification**: All 8 offline lifecycle scenarios pass on Windows and WSL (catching runtime drift, moved input refs, and failed-install rollback). Four-job GitHub Actions CI (`ubuntu-22.04` / `windows-latest` × Python `3.9` / `3.13`) runs the full unit, invariant, catalog-lock, repo-guard, and frozen-evidence suites offline.
-- **CLI hot-path performance (Windows `n = 7`, `b289270 → d4c9a56`)**: Parallelizing read-only Git probes and streaming SHA-256 tree hashing cut median wall-clock time on `lifecycle.py inspect --event resume` by **-61.9%** (`710.4 → 270.5 ms`), `setup.py verify` by **-30.4%** (`442.6 → 308.0 ms`; `300.4 ms` after F27 alignment), and `ewk.py check` by **-22.3%** (`301.8 → 234.6 ms`); zero-change `setup.py plan` shifted `324.1 → 303.1 ms` with overlapping ranges (not claimed as a steady gain), and WSL wall-clock latency was not separately timed.
-- **Workstation & field validation**: Native Windows (4 adapters, NTFS) and WSL (3 adapters, ext4) deployments verified identical shared-runtime hashes, zero-change repeat plans, read-only rollback preflight, and isolated-home actual rollback. Native Codex G3 checks confirmed 3/3 CORE discovery in empty and repo workspaces on both OSes, and two independent downstream blinded instruction ablations validated that lean root pointers paired with deterministic linters match or outperform large prose handbooks at substantially lower token and latency cost. [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Governance ledger](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md)
+| Question | Observation |
+| --- | --- |
+| Does installation converge? | Four Windows and three WSL adapters returned empty repeat plans. |
+| Did inspection get faster? | Windows median in EI fell from 282.1 to 262.5 ms over seven paired runs. WSL ranges overlapped. |
+| Did more tasks pass? | The frozen six-task Codex pilot recorded 3/6 in each arm. Full took a median 9.7 seconds longer per pair. |
 
-### Historical Codex pilot (frozen at `5d17a76`; live model evaluation deferred)
+![Historical paired Codex pilot showing task acceptance and session time by configuration.](docs/diagrams/ei-eval-pilot.png)
 
-The six-task paired Codex pilot recorded **3/6 accepted artifacts for Native and 3/6 for Full**, with Full taking a median **9.7 seconds longer per pair**. Live model evaluations remain deferred by maintainer decision while deterministic CI and frozen-artifact integrity checks remain active.
+[Workstation evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Pilot protocol](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/PROTOCOL.md) · [Results and data](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/RESULTS.md)
 
-![Per-task acceptance and elapsed seconds for native, prompt-only and full Codex configurations.](docs/diagrams/ei-eval-pilot.png)
-
-[Technical report](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/REPORT.md) · [Results and data](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/RESULTS.md) · [Evaluation directory](https://github.com/Koooki3/Engineering-Infrastructure/tree/main/evaluation)
 
 ## Verification
 
-Run the offline verification suite with native Python 3.9+:
+Return to the repository root and run the offline verification suite with native Python 3.9+:
 
 ```sh
 python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
@@ -81,12 +99,12 @@ python -B evaluation/analyze.py evaluation/pilot-results.json --check-frozen
 python -B evaluation/lifecycle.py
 ```
 
-`setup.py verify` validates installed files and managed instruction blocks; verify skill discovery in a fresh target-agent session separately.
+`setup.py verify` validates installed files and managed instruction blocks. Verify skill discovery in a fresh target-agent session separately.
 
 ## References & project links
 
-- **Workflow references**: [Project lifecycle](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) · [Specialized methods](engineering-workflow-kit/engineering-workflow/references/specialized-methods.md) · [Verification](engineering-workflow-kit/engineering-workflow/references/verification.md) · [Correction ladder](engineering-workflow-kit/engineering-workflow/references/correction-ladder.md) · [Distilled lessons](engineering-workflow-kit/engineering-workflow/references/lessons.md)
-- **Operations & governance**: [BOOTSTRAP](BOOTSTRAP.md) · [OPTIMIZE](OPTIMIZE.md) · [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Multi-agent playbook](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md) · [Governance ledger](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md)
-- **Prior work**: [Lauren Tan's engineering talk](https://ai.engineer/code/2026/talks/lauren-tan) · [OpenAI harness engineering](https://openai.com/index/harness-engineering/) · [Agent Skills specification](https://agentskills.io/specification)
+- **Workflow references** · [Project lifecycle](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) · [Specialized methods](engineering-workflow-kit/engineering-workflow/references/specialized-methods.md) · [Verification](engineering-workflow-kit/engineering-workflow/references/verification.md) · [Correction ladder](engineering-workflow-kit/engineering-workflow/references/correction-ladder.md) · [Distilled lessons](engineering-workflow-kit/engineering-workflow/references/lessons.md)
+- **Operations & governance** · [BOOTSTRAP](BOOTSTRAP.md) · [OPTIMIZE](OPTIMIZE.md) · [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Multi-agent playbook](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md) · [Governance ledger](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md)
+- **Prior work** · [Lauren Tan's engineering talk](https://ai.engineer/code/2026/talks/lauren-tan) · [OpenAI harness engineering](https://openai.com/index/harness-engineering/) · [Agent Skills specification](https://agentskills.io/specification)
 
 [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Apache-2.0](LICENSE)

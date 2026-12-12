@@ -4,7 +4,7 @@ Use the [2:1 project cover](../diagrams/engineering-infrastructure.png) for a Gi
 
 ## GitHub summary
 
-**From code change to verified delivery.** Engineering-Infrastructure gives coding agents a shared workflow, on-demand Skills, and evidence-backed PR authoring. It ties checks to the worktree and build inputs, validates what actually runs, and can recover a verified release after a failed install. Install once per Windows or WSL user environment. V3 uses about 28% fewer shared runtime bytes than the prior stable distribution, with offline upgrade and rollback verified on both hosts. [Quick start](../../README.md#quick-start) · [Operational evidence](../../engineering-workflow-kit/reports/operational.md).
+**A clean Git checkout can still have stale test results.** [Change one ignored input](../../README.md#see-a-check-go-stale) and see how EI detects it. Install once per Windows or WSL user environment to share evidence checks, deployment probes and PR tooling across coding agents. [Quick start](../../README.md#quick-start) · [Operational evidence](../../engineering-workflow-kit/reports/operational.md)
 
 ## Hacker News
 

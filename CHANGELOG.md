@@ -1,5 +1,11 @@
 # Changelog
 
+## Research workflow safeguards and verification boundaries
+
+- Reject UTF-16/32 BOMs and NUL bytes in recognized text inputs, including TeX, BibTeX, Lean and JSX. Require LF for shell scripts.
+- Enable the reviewed instruction inventory in EI. Preserve PowerShell checks and exercise the same policy against exact Git blobs and local files.
+- Add a runnable example of stale evidence in both READMEs and document the limits of the recovery model.
+
 ## Field-distilled guardrails and documentation refresh
 
 - Extend `ewk.py guard` and `tools/verify_candidate.py` with PS 5.1 `$global:LASTEXITCODE = 0` reset checks around `& $...`, newly introduced UTF-8 BOM rejection on non-`.ps1` code/config files (preserving pre-existing base BOMs), LF-normalized `max_instruction_bytes` checks, and optional `strict_instruction_inventory` to reject unreviewed agent instruction files outside `instruction_files`.

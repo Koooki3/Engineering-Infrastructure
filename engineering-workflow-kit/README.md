@@ -35,6 +35,8 @@ reports/                          # 脱敏运行验收与历史决策报告（�
   python engineering-workflow/scripts/ewk.py guard --base origin/main
   python engineering-workflow/scripts/ewk.py guard --worktree-only --max-instruction-bytes 2500 --strict-instruction-inventory
   ```
+  对纳入检查的文本（含 `.tex`、`.bib`、`.lean`、`.jsx`），使用 UTF-8，禁止 UTF-16/32 BOM 和 NUL 字节。`.sh` 使用 LF，单独的 CR 也会被拒绝。严格指令清单由项目选择启用，启用前先核对 `instruction_files`。
+
   读取仓库根 `.ewk.json`（`protected_paths`、`local_path_re`、`bases`、`max_instruction_bytes`、`instruction_files`、`strict_instruction_inventory`），拦截受保护路径误改、`U+FFFD` 乱码、疑似密钥、本机路径、非 ASCII `.ps1` 缺 BOM、`.ps1` 混用 CRLF/LF、PS 5.1 原生命令 `Stop` / 缺 `$global:LASTEXITCODE = 0` 重置 / `$null` fail-open 陷阱、非 `.ps1` 代码/配置新增 UTF-8 BOM、根指令超字节预算及未审查指令文件扩散。
 - **仓库生命周期（`lifecycle.py`）**：开工与恢复执行 `inspect --event start|resume`（并发只读 Git 探测）；交付前按适用范围执行 `gate`。
 
