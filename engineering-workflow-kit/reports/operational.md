@@ -2,6 +2,18 @@
 
 ## Current production baseline
 
+Windows and WSL deployed [`6018277`](https://github.com/Koooki3/Engineering-Infrastructure/commit/6018277bb027f0f4d1e64481ce6e2d34ae0826a0) over `383034b`. Both installed CLIs verified `23686b5f383a94fc53df60a48af258f020e107fc677cd3fbabcc2399f520ab16`, retained `REPORT_ONLY` and returned empty repeat plans. Windows covers Antigravity, Claude Code, Codex and OpenCode. WSL covers the first three. Production rollback preflight covered 6/6 and 5/5 targets respectively. Actual rollback ran in isolated homes.
+
+[CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48934265744) passed all four jobs. Of 183 local tests, Windows passed 180 and skipped 3, WSL passed 182 and skipped 1. The previous controller reported no guard findings and `REVIEW_REQUIRED` for six controls in observe mode. The diff received separate read-only review. [Counterexamples and bounds](../../docs/governance/requirements-eval-ledger.md#现场反例与检查边界) cover rename counts, fetch cache identity and PowerShell reset ordering.
+
+Following [Codex startup work](https://github.com/openai/codex/releases/tag/rust-v0.176.0) and [VS Code's per-repository workflow](https://code.visualstudio.com/updates/v1_150), inspection combines redundant queries within one repository. Ordinary attached, aligned checkouts use six Git calls instead of nine. Windows CLI medians over seven interleaved pairs after warm-up fell from 282.1 to 262.5 ms in EI and from 276.8/334.5/271.1 to 256.7/308.2/238.4 ms in three other checkouts. Paired outputs matched. With both scripts on native WSL storage, medians were 511.3 to 519.1 ms for a mounted checkout and 61.9 to 61.5 ms for a native project. Ranges overlap. These observations cover inspection only.
+
+Lossless recompression preserved the inflated bytes of both diagrams and saved 25,862 bytes. The 52-file installed runtime fell from 776,993 to 753,857 bytes. Tracked blobs at the implementation commit totaled 1,209,427 bytes across 102 files, down from 1,230,134 at `5552f0b`.
+
+On both hosts a fresh Codex app-server discovered all three enabled user CORE Skills in an empty directory and in EI. Native Windows (0.177.1) and WSL (0.172.0) Codex sessions fixed an isolated discount bug without a Skill hint. Independent checks reproduced the failure, verified the fix, and confirmed unchanged HEAD and user notes. WSL recorded inspection and failing then passing tests. Two Windows sessions passed the final checks but the initial detector could not confirm inspection. A PowerShell batch can run inspection and then fail a test, returning one nonzero status. A third session matched the inspection JSON to the fixture HEAD, event and dirty count and recorded test exits 1 then 0. Keep ambiguous observations separate. Other adapters were checked for installation only. Live comparative evaluation remains deferred.
+
+## Previous field rollout
+
 Windows and WSL deployed [`383034b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/383034baca58a141a8a259a02e2b6897a37f90a9) from `main`. Both verified fingerprint `8f3c4e4c50c41c4aa3d5a7e8e114efc75d375139d2b2e4b8597400df9fe4f52d` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ffce824e7d91053922747dcd929ca894a050986389acbfcc4d559116d206382d` (`2d79d28`). Documentation commits can advance `main` while the verified production distribution stays in place.
 
 | Host | Adapters verified | Repeat plan | Production rollback preflight |
