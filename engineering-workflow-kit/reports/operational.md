@@ -2,7 +2,13 @@
 
 ## Current production baseline
 
-[`d5c95e0`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d5c95e0bcbf2d28b7a99927bf506b6a4e171298c) replaced `6018277` on the seven adapters below. Both hosts verified `a6fdde13ca973488432888ebaadd6454d70f1eaa5ec54b5babcd64dba92bbbf8` (52 files, 755,559 bytes), retained `REPORT_ONLY` and returned empty repeat plans. Isolated rollback passed on both hosts. Production rollback preflight covered 6 Windows and 5 WSL targets.
+[`265120a`](https://github.com/Koooki3/Engineering-Infrastructure/commit/265120a6f91c4e60841c1bf3fb3280f1b32cd514) replaced `d5c95e0` on Windows (Codex, Claude Code, Antigravity, OpenCode) and WSL (Codex, Claude Code, Antigravity). Both verified `aadfc15b6f7b4c7c9636c45b976d1106083ab5edfb58040635f9c890300660aa` (52 files, 756,446 bytes), kept `REPORT_ONLY` and returned empty repeat plans. Both passed isolated rollback and the installed scratch collision check. Production rollback preflight covered 6/6 and 5/5 targets respectively. Fresh Codex app-server probes discovered all three CORE Skills in empty and repository workspaces. Other clients received installation checks only.
+
+[CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48937503844) passed 4/4. Of 190 local tests, Windows passed 187 and skipped 3, WSL passed 189 and skipped 1. The prior controller reported zero findings and flagged four controls for review. Independent review reproduced the original data loss in a disposable fixture. [Recovery assumptions and counterexamples](../../docs/governance/requirements-eval-ledger.md#现场反例与检查边界) distinguish model closure from the 384 on-disk admission comparisons.
+
+## Evidence acceptance
+
+[`d5c95e0`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d5c95e0bcbf2d28b7a99927bf506b6a4e171298c) replaced `6018277` on the same seven adapters. Both hosts verified `a6fdde13ca973488432888ebaadd6454d70f1eaa5ec54b5babcd64dba92bbbf8` (52 files, 755,559 bytes), retained `REPORT_ONLY` and returned empty repeat plans. Isolated rollback passed on both hosts. Production rollback preflight covered 6 Windows and 5 WSL targets.
 
 The installed evidence CLI on each host accepted repeated and comma-separated valid checks and rejected empty, missing and mixed-empty selectors. Fresh Codex discovery returned 3/3 in empty and repository workspaces on both hosts. Of 184 tests, Windows passed 181 and skipped 3, WSL passed 183 and skipped 1. [CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48935998916) passed 4/4. The controller returned no findings and flagged six controls for review. Separate review confirmed receipt compatibility. The native task observations below belong to the prior rollout.
 
@@ -20,70 +26,18 @@ On both hosts a fresh Codex app-server discovered all three enabled user CORE Sk
 
 ## Previous field rollout
 
-Windows and WSL deployed [`383034b`](https://github.com/Koooki3/Engineering-Infrastructure/commit/383034baca58a141a8a259a02e2b6897a37f90a9) from `main`. Both verified fingerprint `8f3c4e4c50c41c4aa3d5a7e8e114efc75d375139d2b2e4b8597400df9fe4f52d` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ffce824e7d91053922747dcd929ca894a050986389acbfcc4d559116d206382d` (`2d79d28`). Documentation commits can advance `main` while the verified production distribution stays in place.
-
-| Host | Adapters verified | Repeat plan | Production rollback preflight |
-| --- | --- | --- | --- |
-| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 10 of 10 targets |
-| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
-
-Field observations from downstream projects (two independent blinded instruction ablations: 18 runs + 9 runs) and workstation runs were distilled into mechanical checks without expanding `engineering-workflow/SKILL.md` (`6,278` bytes, under the `6,500`-byte budget): `ewk.py guard` and `tools/verify_candidate.py` now enforce PS 5.1 `$global:LASTEXITCODE = 0` resets around native `& $...` calls, reject newly introduced UTF-8 BOMs in non-`.ps1` code/config files while preserving pre-existing base BOMs, normalize CRLF when enforcing `max_instruction_bytes`, and support opt-in `strict_instruction_inventory`; `lint_pr_body.py` adds built-in draft-leak checks and repeatable `--forbid-regex`. Both English and Chinese READMEs, kit READMEs, `BOOTSTRAP.md`, `OPTIMIZE.md`, and `CHANGELOG.md` were refreshed and checked for installed relative-link integrity.
-
-Both installed CLIs (Windows NTFS and WSL native ext4 `~/.engineering-infrastructure`) verified `integrity: OK` and `REPORT_ONLY`, with zero changes on repeat `plan`, and both hosts completed isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drills before production apply. Across `179` discovered test cases (`46` tools, `26` Adaptive Skills, `107` Engineering Workflow) with `-W error::ResourceWarning`, Windows passed `176` with `3` skips (`107` EWK: `104` passed, `3` skipped) and WSL passed `178` with `1` skip (`107` EWK: `106` passed, `1` skipped). Independent committed-object verification (`verify_candidate.py`, `OBSERVE`, `2d79d28 → 383034b`) reported zero guardrail findings and `REVIEW_REQUIRED` for the six updated control files. All four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48223802228)
-
-The 52-file shared runtime totals `776,993` logical bytes (reflecting the expanded documentation, guardrails, and tests bundled into runtime). Earlier workstation Codex G3 probes on `e8957b7` (`6265d180`) confirmed native 3/3 CORE discovery in empty and repository workspaces on both Windows (`codex-cli 0.174.0-alpha.17`, NTFS) and WSL (`codex-cli 0.172.0`, ext4), plus completion of a real small-fix task preserving user notes (`final_verifier_passed: true`, noting Windows skipped `lifecycle_inspect` and Linux skipped failing-test-first on the one-line fix). Fresh-session discovery checks were not re-run for `383034b`, and live model evaluation remains deferred. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
+The [archived field report](https://github.com/Koooki3/Engineering-Infrastructure/blob/198d3c8450a08ea2154c6570560a1c1d56b265f8/engineering-workflow-kit/reports/operational.md#previous-field-rollout) preserves deployment fingerprints, test counts, performance distributions, per-host preflights and earlier Codex observations. Offline, use `git show 198d3c8:engineering-workflow-kit/reports/operational.md`.
 
 ## Prior production maintenance
 
-Windows and WSL previously deployed [`2d79d28`](https://github.com/Koooki3/Engineering-Infrastructure/commit/2d79d28f10515a45264572865da004fc76abd228) (`ffce824e7d91053922747dcd929ca894a050986389acbfcc4d559116d206382d`), adding PS 5.1 mixed-EOL / `Stop`-preference / fail-open `$null` exit checks, optional `--max-instruction-bytes`, and `lint_pr_body.py` forward-slash path & `U+FFFD` checks.
-
-Before that, Windows and WSL deployed [`20ccd27`](https://github.com/Koooki3/Engineering-Infrastructure/commit/20ccd27b14b323eb2465a17158b2684928993981) from `main`. Both verified fingerprint `6265d180a6725cecd44535fd62fc7cf20dd9584e5b09a0c1b79437a356524ca4` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` (`d4c9a56`).
-
-| Host | Adapters verified | Repeat plan | Production rollback preflight |
-| --- | --- | --- | --- |
-| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 6 of 6 targets |
-| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
-
-`store.py` now enforces strict fail-closed OS-atomic no-clobber moves (`os.rename` on Windows, `renameat2(RENAME_NOREPLACE)` on Linux) without falling back to `os.link + os.unlink` or `lexists + os.replace`, and shares `_ignored_entry` (`path.suffix == ".pyc"`) between `files()` and `_tree_digests()`. Because WSL 9p rejects `renameat2(RENAME_NOREPLACE)` with `EINVAL`, WSL migrated its active state directory onto native Linux ext4 (`~/.engineering-infrastructure`) while leaving the prior 9p archive intact; auto-discovery (`verify` without `--state`) and the installed CLI both report `integrity: OK` and `REPORT_ONLY`. Both hosts completed isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drills before production apply. Across `172` discovered test cases (`44` tools, `26` Adaptive Skills, `102` Engineering Workflow) with `-W error::ResourceWarning`, Windows passed `169` with `3` skips (`102` EWK: `99` passed, `3` skipped) and WSL passed `171` with `1` skip (`102` EWK: `101` passed, `1` skipped). Independent committed-object verification (`verify_candidate.py`, `OBSERVE`) reported zero guardrail findings and `REVIEW_REQUIRED` for the six updated control files. All four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47630357196)
-
-The 52-file shared runtime totals `740,760` logical bytes (`-255` bytes vs `d4c9a56`, `+7,037` bytes / `+0.96%` vs `b289270`). Windows `setup.py verify` re-checked at `300.4 ms [290.1, 607.9]` median across seven runs after unifying `_ignored_entry`. Formal checks in `tools/test_invariants.py` and `tools/test_recovery_model.py` distinguish L1 specification enumerations, L2 finite-state protocol models, mathematical/protocol counterexamples (including F28 dual-journal `link + unlink`), and L3 real-implementation controls. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
-
-Windows and WSL earlier deployed [`d4c9a56`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d4c9a5612f991ff524198fc3cf77b93e064f72ec) from `main`. Both verified fingerprint `ff71452f58e01a6b4d84e2fd1d0c001818538b76d9aa5a55308ac80161a5eb24` and retained `REPORT_ONLY`. The preceding verified distribution on both hosts was `0c5aaa95cc898173772737847275235c0b5b7654b21ca104933d5dffbc4baada` (`b289270`).
-
-| Host | Adapters verified | Repeat plan | Production rollback preflight |
-| --- | --- | --- | --- |
-| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 10 of 10 targets |
-| WSL | Antigravity, Claude Code, Codex | Zero changes | 8 of 8 targets |
-
-Both installed CLIs verified `integrity: OK` and `REPORT_ONLY`, and both hosts completed an isolated-home `plan` / `apply` / `verify` / repeat `plan` / actual `rollback` drill before production apply. Across `165` discovered test cases (`37` tools, `26` Adaptive Skills, `102` Engineering Workflow) with `-W error::ResourceWarning`, Windows passed `162` with `3` skips (`102` EWK: `99` passed, `3` skipped) and WSL passed `164` with `1` skip (`102` EWK: `101` passed, `1` skipped); all four GitHub Actions matrix jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47627776326)
-
-Hot-path probing now batches read-only Git queries in `lifecycle.py` and `ewk.py`, streams file hashing in `store.py`, and caches ancestor checks in `global_setup.py`. On Windows (`n = 7` non-interleaved runs each, without pre-frozen Hillclimb retention thresholds), `lifecycle.py inspect --event resume` dropped from `710.4 ms [700.4, 737.7]` to `270.5 ms [255.1, 294.6]` (`-61.9%`), `setup.py verify` from `442.6 ms [379.4, 645.0]` to `308.0 ms [302.2, 316.6]` (`-30.4%`), and `ewk.py check` from `301.8 ms [289.9, 315.3]` to `234.6 ms [217.5, 244.5]` (`-22.3%`); zero-change `setup.py plan` shifted from `324.1 ms [302.6, 465.5]` to `303.1 ms [292.8, 308.6]` (`-6.5%`, overlapping ranges — not claimed as a steady improvement), and WSL wall-clock latency was not separately benchmarked. Source repository size at `d4c9a56` decreased by `221,692` bytes (`-15.85%`, `107 → 102` files, `1,398,420 → 1,176,728` bytes) after removing six unreferenced legacy PNGs and stripping an opaque alpha channel from `ei-eval-pilot.png`, while the 52-file shared runtime grew by `7,292` bytes (`733,723 → 741,015`, `+0.99%`) due to OS-atomic no-clobber and parallel probing code. Bounded formal models and explicit counterexamples live in `tools/test_invariants.py` and `tools/test_recovery_model.py`. Live model evaluation remains deferred, and fresh-session discovery checks were not re-run for this rollout. [Governance ledger](../../docs/governance/requirements-eval-ledger.md)
-
-Windows and WSL earlier deployed [`bf496c3`](https://github.com/Koooki3/Engineering-Infrastructure/commit/bf496c30ff6ba866f723e223e64dbb9d399123c7) from `main`. Both verified fingerprint `e173818de837a24585b6132baf1addb06f8156b88aabad9b552ca5e7d1a674ef` and retained `REPORT_ONLY`. The preceding deployment was `662b8e7`.
-
-| Host | Adapters verified | Repeat plan | Production rollback preflight |
-| --- | --- | --- | --- |
-| Windows | Antigravity, Claude Code, Codex, OpenCode | Zero changes | 6 of 6 targets |
-| WSL | Antigravity, Claude Code, Codex | Zero changes | 5 of 5 targets |
-
-Windows and WSL Codex discovered all three CORE Skills in a blank workspace and in the EI checkout. The other adapters passed installation integrity checks. Both hosts also completed an actual rollback in an isolated installation and restored the earlier runtime and user rule bytes. All 25 Adaptive Skills tests passed on each host, and all four CI jobs passed for the deployed commit. [Production CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47620647288)
-
-Planning now reads the deployment record and the existing Codex rules once each in the isolated I/O probe. Tests cover a concurrent edit after the deployment record is read and a rules file that briefly changes and then returns to its original bytes. Nine paired zero-change plan runs per host found timing differences within the noise measured by same-version runs. The 52-file runtime totals 730,580 logical bytes, up 2,552 from the preceding distribution. [Correctness and I/O evidence](../../docs/governance/requirements-eval-ledger.md)
-
-Earlier, Windows and WSL deployed [`93460a4`](https://github.com/Koooki3/Engineering-Infrastructure/commit/93460a4d1e5a468f87b4050b7e72729b9620d6cc) from `main`. Both installations verified fingerprint `7584ec5df4816c54a7827e8c69d459cf9e2c84d4439f81af82d4237e614166df` and kept `REPORT_ONLY`. The preceding production distribution was `e50d68b`.
-
-| Host | Existing adapters updated | Integrity | Repeat plan | Production rollback preflight |
-| --- | --- | --- | --- | --- |
-| Windows | Antigravity, Claude Code, Codex, OpenCode | OK | Zero changes | 10 of 10 targets |
-| WSL | Antigravity, Claude Code, Codex | OK | Zero changes | 8 of 8 targets |
-
-Codex discovered all three enabled user-level CORE Skills in a blank workspace and in the EI checkout on both hosts. The installed lifecycle CLI ran `inspect --event start` on the deployed source SHA. The other adapters passed installation integrity checks. Actual deployment rollback and interrupted project recovery ran in disposable installations. Production rollback used a read-only preflight. Live model evaluation remains deferred.
-
-The native local suites passed 137 tests with three platform skips on Windows and 139 tests with one skip on WSL. Independent static review found no release blocker. The committed-object verifier issued zero guardrail findings and recorded `REVIEW_REQUIRED` for changed controls under OBSERVE. All four GitHub Actions matrix jobs for the production SHA passed. [Main CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/47617229674)
-
-The distribution holds 52 files and 727,189 logical bytes. This is 26,733 bytes above the preceding production distribution. The new regressions cover interrupted evidence writes, worktree archival and deployment publication. The measured reductions in Git subprocess calls and local Git object storage apply to the workloads and snapshots listed in the [governance ledger](../../docs/governance/requirements-eval-ledger.md).
-
-The follow-up fixture consolidation reduces the 52-file payload to 726,484 logical bytes. The lifecycle suite retains all 20 cases, including process exits at the worktree removal and deployment publication boundaries. The installed offline maintenance check exercises the new payload.
+| Revision | Change exercised on Windows and WSL |
+| --- | --- |
+| `383034b` | PowerShell exit handling, code BOM checks, instruction inventory and PR draft filtering |
+| `2d79d28` | PS 5.1 line endings, optional instruction budget and PR path checks |
+| `20ccd27` | Atomic no-clobber moves and consistent bytecode filtering |
+| `d4c9a56` | Batched Git reads and streamed directory fingerprints |
+| `bf496c3` | Deployment metadata and rules bound to the bytes read during planning |
+| `93460a4` | Recovery of interrupted deployment publication and worktree archival |
 
 ## Earlier operational acceptance
 
