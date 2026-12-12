@@ -456,9 +456,14 @@ SECRET_RES = [
     ("generic sk- key", re.compile(r"\bsk-[A-Za-z0-9]{32,}")),
 ]
 TEXT_EXTS = {".md", ".txt", ".py", ".ps1", ".sh", ".cs", ".xaml", ".json", ".toml",
-             ".yml", ".yaml", ".js", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go"}
+             ".yml", ".yaml", ".js", ".ts", ".tsx", ".css", ".html", ".csv", ".rs", ".go",
+             ".tex", ".bib", ".lean"}
 DEFAULT_BASES = ["upstream/dev", "origin/dev", "upstream/main", "origin/main", "main", "master"]
 DEFAULT_INSTRUCTION_FILES = ("AGENTS.md", "CLAUDE.md")
+ROGUE_INSTRUCTION_EXACT = frozenset({
+    "AGENTS.md", "CLAUDE.md", "GEMINI.md", ".cursorrules", ".github/copilot-instructions.md",
+})
+ROGUE_INSTRUCTION_PREFIXES = (".cursor/rules/",)
 PS1_NATIVE_CALL_RE = re.compile(r"&\s+\$[A-Za-z_]")
 PS1_STOP_PREF_RE = re.compile(r"\$ErrorActionPreference\s*=\s*['\"]Stop['\"]", re.IGNORECASE)
 PS1_CONT_PREF_RE = re.compile(
@@ -528,6 +533,10 @@ def cmd_guard(a):
         print("ewk guard: instruction_files must be a list of clean relative paths")
         return 2
     instruction_files = [path.replace("\\", "/") for path in instruction_files]
+    strict_inventory = conf.get("strict_instruction_inventory", False)
+    if type(strict_inventory) is not bool:
+        print("ewk guard: strict_instruction_inventory must be a boolean")
+        return 2
 
     def ok_ref(ref):
         r = git(root, "rev-parse", "--verify", "-q", ref + "^{commit}")
@@ -564,6 +573,11 @@ def cmd_guard(a):
         patch += _lines(collect("diff", "-U0", "--no-ext-diff", "HEAD"))
         untracked = [x.decode("utf-8", "replace") for x in
                      collect("ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if x]
+        repo_files = None
+        if strict_inventory:
+            tracked = [x.decode("utf-8", "replace") for x in
+                       collect("ls-files", "--cached", "-z").split(b"\0") if x]
+            repo_files = sorted(set(tracked) | set(untracked))
     except RuntimeError as e:
         print(f"ewk guard: could not read changes ({e}); not a pass")
         return 2
@@ -600,6 +614,8 @@ def cmd_guard(a):
         worktree_blob,
         max_instruction_bytes=max_instruction_bytes,
         instruction_files=instruction_files,
+        strict_instruction_inventory=strict_inventory,
+        repo_files=repo_files,
     )
     if fails:
         for what, fix in fails:
@@ -610,7 +626,8 @@ def cmd_guard(a):
 
 
 def guard_findings(files, added, protected, local_re, read_blob,
-                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES):
+                   max_instruction_bytes=None, instruction_files=DEFAULT_INSTRUCTION_FILES,
+                   strict_instruction_inventory=False, repo_files=None):
     """Apply the same content rules to worktree files or committed Git blobs."""
     fails = []
 
@@ -624,9 +641,15 @@ def guard_findings(files, added, protected, local_re, read_blob,
                 "revert these files or get explicit user authorization")
     for rel in sorted(files):
         blob = read_blob(rel)
-        if blob is None or b"\0" in blob:
+        if blob is None:
             continue
         ext = os.path.splitext(rel)[1].lower()
+        if ext in TEXT_EXTS and blob.startswith((b"\xff\xfe", b"\xfe\xff")):
+            bad(f"{rel} is UTF-16 encoded (BOM)",
+                "re-save as UTF-8 (avoid PowerShell 5.1 Out-File/Tee-Object default UTF-16LE)")
+            continue
+        if b"\0" in blob:
+            continue
         try:
             text = blob.decode("utf-8")
         except UnicodeDecodeError:
@@ -636,6 +659,9 @@ def guard_findings(files, added, protected, local_re, read_blob,
         if "\ufffd" in text:
             bad(f"{rel} contains U+FFFD replacement characters (mojibake)",
                 "restore the damaged lines from the previous revision and re-edit with an encoding-safe tool")
+        if ext == ".sh" and b"\r\n" in blob:
+            bad(f"{rel} uses CRLF line endings (breaks POSIX/WSL sh)",
+                "convert line endings to LF")
         if ext == ".ps1":
             if any(ord(c) > 127 for c in text) and not blob.startswith(b"\xef\xbb\xbf"):
                 bad(f"{rel} has non-ASCII text but no UTF-8 BOM (Windows PowerShell 5.1 misreads it)",
@@ -672,6 +698,17 @@ def guard_findings(files, added, protected, local_re, read_blob,
             if blob is not None and len(blob) > max_instruction_bytes:
                 bad(f"{rel} is {len(blob)} bytes (exceeds max_instruction_bytes={max_instruction_bytes})",
                     "keep root instructions lean; move enforceable checks into scripts/tests and details into on-demand references")
+    if strict_instruction_inventory:
+        allowed = {path.replace("\\", "/") for path in instruction_files}
+        candidates = repo_files if repo_files is not None else sorted(files)
+        for rel in candidates:
+            norm_rel = rel.replace("\\", "/")
+            if norm_rel in allowed:
+                continue
+            if norm_rel in ROGUE_INSTRUCTION_EXACT or any(norm_rel.startswith(p) for p in ROGUE_INSTRUCTION_PREFIXES):
+                if read_blob(rel) is not None:
+                    bad(f"unlisted instruction file '{norm_rel}' violates strict_instruction_inventory",
+                        "remove the extra instruction file or explicitly register it in .ewk.json instruction_files")
     return fails
 
 

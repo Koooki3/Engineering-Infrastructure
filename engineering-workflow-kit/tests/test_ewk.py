@@ -673,6 +673,37 @@ class TestGuard(Repo):
                 self.write(".ewk.json", json.dumps(bad_conf))
                 self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 2)
 
+    def test_guard_rejects_utf16_bom_sh_crlf_and_strict_instruction_inventory(self):
+        # 1. UTF-16LE BOM in text file (PowerShell 5.1 Out-File/Tee-Object pitfall) must not be skipped as binary
+        self.write("notes.md", "hello\n".encode("utf-16"), mode="wb")
+        r_u16 = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r_u16.returncode, 1, r_u16.stdout)
+        self.assertIn("UTF-16", r_u16.stdout)
+        os.remove(os.path.join(self.repo, "notes.md"))
+
+        # 2. .sh script with CRLF must fail
+        self.write("run.sh", b"#!/usr/bin/env bash\r\necho hi\r\n", mode="wb")
+        r_sh = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r_sh.returncode, 1, r_sh.stdout)
+        self.assertIn("CRLF", r_sh.stdout)
+        self.write("run.sh", b"#!/usr/bin/env bash\necho hi\n", mode="wb")
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+
+        # 3. strict_instruction_inventory rejects unlisted rogue instruction files & invalid non-bool config
+        self.write("AGENTS.md", "Minimal.\n")
+        self.write(".ewk.json", json.dumps({
+            "instruction_files": ["AGENTS.md"],
+            "strict_instruction_inventory": True,
+        }))
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        self.write(".cursorrules", "extra rules\n")
+        r_rogue = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(r_rogue.returncode, 1, r_rogue.stdout)
+        self.assertIn("strict_instruction_inventory", r_rogue.stdout)
+        os.remove(os.path.join(self.repo, ".cursorrules"))
+        self.write(".ewk.json", json.dumps({"strict_instruction_inventory": "yes"}))
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 2)
+
 
 class TestRoute(unittest.TestCase):
     def route(self, files, *flags):
