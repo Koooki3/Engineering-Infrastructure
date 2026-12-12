@@ -643,6 +643,15 @@ class TestGuard(Repo):
         self.assertIn("resetting $global:LASTEXITCODE = 0", rn.stdout)
         os.unlink(os.path.join(self.repo, "no_reset.ps1"))
 
+    def test_reset_must_precede_each_dynamic_call(self):
+        reset = "$global:LASTEXITCODE = 0\n"
+        call = "& $dotnet test\nif ($LASTEXITCODE) { exit 1 }\n"
+        for script, expected in ((call + reset, 1), (reset + call * 2, 1), ((reset + call) * 2, 0)):
+            with self.subTest(script=script):
+                self.write("calls.ps1", script)
+                result = ewk("guard", "--repo", self.repo, "--worktree-only")
+                self.assertEqual(result.returncode, expected, result.stdout)
+
     def test_code_bom_rejected_but_preexisting_base_bom_preserved(self):
         # Pre-existing UTF-8 BOM file committed in base is preserved unless another file introduces BOM.
         self.write("legacy.py", b"\xef\xbb\xbfprint('legacy')\n", mode="wb")

@@ -28,7 +28,29 @@ sys.path.insert(0, str(REPO_ROOT / "engineering-workflow-kit" / "engineering-wor
 sys.path.insert(0, str(REPO_ROOT / "adaptive-skills-kit" / "adaptive-skills" / "tools"))
 
 import ewk
+import lifecycle
 import store
+
+
+class InspectionInvariants(unittest.TestCase):
+    def test_git_records_consume_rename_source_as_data(self):
+        header = b"# branch.oid (initial)\0# branch.head new\0"
+        rows = (b"? untracked\0", b"1 M file\0", b"2 R dest\0# stash 9\0", b"2 R dest\x002 file\0")
+        for size in range(6):
+            for seq in product(rows, repeat=size):
+                self.assertEqual(lifecycle.parse_status(header + b"".join(seq)), (None, "new", 0, size))
+        for truncated in (b"", header + b"2 R dest\0"):
+            with self.assertRaises(ValueError):
+                lifecycle.parse_status(truncated)
+
+    def test_reset_is_consumed_once(self):
+        statements = {"r": "$global:LASTEXITCODE = 0\n", "c": "& $exe\n",
+                      "n": "echo ok # $LASTEXITCODE = 0\n"}
+        for size in range(7):
+            for trace in product(statements, repeat=size):
+                code = "".join(statements[op] for op in trace)
+                segments = "".join(trace).split("c")[:-1]
+                self.assertEqual(ewk._missing_reset(code), any("r" not in s for s in segments), trace)
 
 
 def bfs(initial, edges):

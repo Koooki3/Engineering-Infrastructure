@@ -470,7 +470,8 @@ PS1_CONT_PREF_RE = re.compile(
     r"\$ErrorActionPreference\s*=\s*['\"](?:Continue|SilentlyContinue)['\"]",
     re.IGNORECASE,
 )
-PS1_RESET_EXIT_RE = re.compile(r"\$(?:global:)?LASTEXITCODE\s*=\s*0\b", re.IGNORECASE)
+PS1_RESET_EXIT_RE = re.compile(
+    r"(?:^|[;{])[ \t]*\$(?:global:)?LASTEXITCODE\s*=\s*0[ \t]*(?=[;#}\r\n]|$)", re.I | re.M)
 PS1_FAILOPEN_NULL_EXIT_RE = re.compile(
     r"(?:\$null\s*-eq\s*\$(?:global:)?LASTEXITCODE|\$(?:global:)?LASTEXITCODE\s*-eq\s*\$null)"
     r"[^\r\n{}]*\{(?:[^{}]{0,160}(?:=\s*0\b|(?:exit|return)\s+0\b)|\s*0\s*\})",
@@ -496,6 +497,15 @@ def _lines(b):
 def _ps1_code(text):
     no_blocks = re.sub(r"<#.*?#>", "", text, flags=re.DOTALL)
     return "\n".join(line for line in no_blocks.splitlines() if not line.lstrip().startswith("#"))
+
+
+def _missing_reset(code):
+    start = 0
+    for call in PS1_NATIVE_CALL_RE.finditer(code):
+        if not PS1_RESET_EXIT_RE.search(code, start, call.start()):
+            return True
+        start = call.end()
+    return False
 
 
 def _valid_rel_paths(paths):
@@ -694,7 +704,7 @@ def guard_findings(files, added, protected, local_re, read_blob,
                             and not PS1_CONT_PREF_RE.search(ps1_code)):
                         bad(f"{rel} sets $ErrorActionPreference='Stop' around native command '& $...' without scoping 'Continue' (breaks PS 5.1 stderr/exit-code handling)",
                             "temporarily set $ErrorActionPreference = 'Continue' around native commands and restore it in a finally block")
-                    if not PS1_RESET_EXIT_RE.search(ps1_code):
+                    if _missing_reset(ps1_code):
                         bad(f"{rel} invokes native '& $...' and reads $LASTEXITCODE without resetting $global:LASTEXITCODE = 0 first",
                             "set $global:LASTEXITCODE = 0 before invoking the native command so stale exit codes cannot leak")
                 if PS1_FAILOPEN_NULL_EXIT_RE.search(ps1_code):

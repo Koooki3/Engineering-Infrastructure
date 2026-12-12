@@ -123,6 +123,7 @@ class ProjectLifecycle(unittest.TestCase):
         self.assertEqual(self.cli('inspect')['ahead_behind'], [1, 1])
         self.cli('fast-forward', '--expected', local, '--target', 'refs/remotes/upstream/main', blocked=True)
         self.git('remote', 'set-url', 'upstream', str(self.root / 'missing'))
+        self.cli('fetch', 'upstream', blocked=True)
         self.cli('fetch', 'upstream', '--max-age', '0', blocked=True)
         self.assertEqual(self.git('rev-parse', 'HEAD'), local)
         self.assertEqual(self.cli('inspect')['ahead_behind'], [1, 1])
@@ -524,6 +525,18 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.assertEqual(root_scan['head'], base)
         self.assertIsNone(root_scan['branch'])
         self.assertIn('linked', root_scan['checkpoints'])
+
+    def test_inspect_counts_records_not_paths_and_disambiguates_branch(self):
+        self.git('mv', 'base', 'renamed')
+        self.assertEqual(self.cli('inspect')['dirty_entries'], 1)
+        self.git('tag', 'main')
+        self.assertEqual(self.cli('inspect')['branch'], 'main')
+        self.git('switch', '--detach', self.base)
+        self.assertIsNone(self.cli('inspect')['branch'])
+        empty = self.root / 'empty'
+        self.git('init', '-b', 'new', str(empty))
+        snapshot = self.cli('inspect', repo=empty)
+        self.assertEqual((snapshot['head'], snapshot['branch']), (None, 'new'))
 
     def test_inspect_tracks_equal_diverged_and_missing_upstream(self):
         self.git('remote', 'add', 'origin', str(self.repo))
