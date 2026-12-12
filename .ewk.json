@@ -3,6 +3,13 @@
     "origin/main",
     "main"
   ],
+  "strict_instruction_inventory": true,
+  "instruction_files": [
+    "AGENTS.md",
+    "adaptive-skills-kit/adaptive-skills/SKILL.md",
+    "engineering-workflow-kit/engineering-workflow/SKILL.md",
+    "pr-authoring-kit/pr-authoring/SKILL.md"
+  ],
   "protected_paths": [
     "evaluation/pilot-results.json",
     "evaluation/v01-evidence/",

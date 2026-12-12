@@ -33,6 +33,13 @@ import store
 
 
 class InspectionInvariants(unittest.TestCase):
+    def test_declared_text_cannot_silently_become_binary(self):
+        for ext in ewk.TEXT_EXTS:
+            name = "sample" + ext
+            for blob in (b"\xff", b"x\0", b"\xfe\xff", b"\xff\xfe", b"\0\0\xfe\xff", b"\xff\xfe\0\0", b"ok\n"):
+                errors = ewk.guard_findings({name}, [], [], "", lambda _: blob)
+                self.assertEqual(bool(errors), blob != b"ok\n", (ext, blob))
+
     def test_git_records_consume_rename_source_as_data(self):
         header = b"# branch.oid (initial)\0# branch.head new\0"
         rows = (b"? untracked\0", b"1 M file\0", b"2 R dest\0# stash 9\0", b"2 R dest\x002 file\0")

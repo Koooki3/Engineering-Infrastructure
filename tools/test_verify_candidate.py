@@ -151,6 +151,21 @@ class TrustedCandidate(unittest.TestCase):
         self.assertTrue(any("ErrorActionPreference='Stop'" in item[0] for item in report_ps1["findings"]))
         self.assertTrue(any("resetting $global:LASTEXITCODE = 0" in item[0] for item in report_ps1["findings"]))
 
+    def test_text_contract_on_exact_git_blobs(self):
+        self.git("config", "core.autocrlf", "false")
+        self.write(".gitattributes", "* -text\n")
+        base = self.commit("keep fixture bytes unchanged")
+        invalid = {"note.tex": b"a\0b", "ref.bib": b"\x80", "proof.lean": "x".encode("utf-32"),
+                   "data.json": b"\0\0\xfe\xff", "run.sh": b"true\r\n", "old.sh": b"true\r"}
+        for path, content in invalid.items():
+            (self.source / path).write_bytes(content)
+        (self.source / "asset.bin").write_bytes(b"\0\xff")
+        report = self.verify(self.commit("invalid text"), "FAIL", base=base)
+        self.assertEqual({message.split()[0] for message, _ in report["findings"]}, set(invalid))
+        for path in invalid:
+            (self.source / path).write_bytes("α\n".encode())
+        self.verify(self.commit("valid UTF-8 and LF"), "PASS", base=base)
+
     def test_strict_instruction_inventory_and_code_bom_from_trusted_policy(self):
         self.write(".ewk.json",
                    '{"protected_paths":["frozen/"],"max_instruction_bytes":64,'
