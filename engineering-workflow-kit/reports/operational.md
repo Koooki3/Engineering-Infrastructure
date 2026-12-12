@@ -2,6 +2,19 @@
 
 ## Current production baseline
 
+[`e2de969`](https://github.com/Koooki3/Engineering-Infrastructure/commit/e2de9693714ac92c2b46f9573a018edacce7a789) reconciled two installations that had diverged. Both now verify distribution `7f7546fc3e0800e4cdee26248ac816ebd79b61d9fd0661ebb79ce142386e4433` with `REPORT_ONLY` and zero repeat changes.
+
+| Host | Installed adapters | Isolated upgrade and rollback | Production rollback preflight |
+| --- | --- | --- | --- |
+| Windows | Codex, Claude Code, Antigravity, OpenCode | Passed from `5a876af2` | 14/14 |
+| WSL | Codex, Claude Code, Antigravity | Passed from `aadfc15b` | 5/5 |
+
+Fresh Codex app servers found all three enabled user Skills in both empty and repository workspaces on each host. On both systems the installed Guard accepted a six-file research project change. In disposable clones the installed evidence CLI accepted the initial JSON check and rejected a one-byte append with `STALE input` and exit 1 while Git remained clean. These checks cover discovery and direct invocation. Natural model selection and other clients' sessions were outside this run.
+
+[CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48961760142) passed 4/4. Of 193 local tests, Windows passed 190 and skipped 3, WSL passed 192 and skipped 1. All eight offline lifecycle scenarios passed (67 checks). The earlier controller returned zero findings and marked six changed controls for review. Review covered the inventory policy, lock, Guard and three regression files. See [contract boundaries](../../docs/governance/requirements-eval-ledger.md#现场反例与检查边界) for the model assumptions and implementation checks.
+
+## Prior recovery acceptance
+
 [`265120a`](https://github.com/Koooki3/Engineering-Infrastructure/commit/265120a6f91c4e60841c1bf3fb3280f1b32cd514) replaced `d5c95e0` on Windows (Codex, Claude Code, Antigravity, OpenCode) and WSL (Codex, Claude Code, Antigravity). Both verified `aadfc15b6f7b4c7c9636c45b976d1106083ab5edfb58040635f9c890300660aa` (52 files, 756,446 bytes), kept `REPORT_ONLY` and returned empty repeat plans. Both passed isolated rollback and the installed scratch collision check. Production rollback preflight covered 6/6 and 5/5 targets respectively. Fresh Codex app-server probes discovered all three CORE Skills in empty and repository workspaces. Other clients received installation checks only.
 
 [CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48937503844) passed 4/4. Of 190 local tests, Windows passed 187 and skipped 3, WSL passed 189 and skipped 1. The prior controller reported zero findings and flagged four controls for review. Independent review reproduced the original data loss in a disposable fixture. [Recovery assumptions and counterexamples](../../docs/governance/requirements-eval-ledger.md#现场反例与检查边界) distinguish model closure from the 384 on-disk admission comparisons.
