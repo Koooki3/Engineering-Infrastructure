@@ -2,6 +2,12 @@
 
 ## Current production baseline
 
+[`d5c95e0`](https://github.com/Koooki3/Engineering-Infrastructure/commit/d5c95e0bcbf2d28b7a99927bf506b6a4e171298c) replaced `6018277` on the seven adapters below. Both hosts verified `a6fdde13ca973488432888ebaadd6454d70f1eaa5ec54b5babcd64dba92bbbf8` (52 files, 755,559 bytes), retained `REPORT_ONLY` and returned empty repeat plans. Isolated rollback passed on both hosts. Production rollback preflight covered 6 Windows and 5 WSL targets.
+
+The installed evidence CLI on each host accepted repeated and comma-separated valid checks and rejected empty, missing and mixed-empty selectors. Fresh Codex discovery returned 3/3 in empty and repository workspaces on both hosts. Of 184 tests, Windows passed 181 and skipped 3, WSL passed 183 and skipped 1. [CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48935998916) passed 4/4. The controller returned no findings and flagged six controls for review. Separate review confirmed receipt compatibility. The native task observations below belong to the prior rollout.
+
+## Inspection and field acceptance
+
 Windows and WSL deployed [`6018277`](https://github.com/Koooki3/Engineering-Infrastructure/commit/6018277bb027f0f4d1e64481ce6e2d34ae0826a0) over `383034b`. Both installed CLIs verified `23686b5f383a94fc53df60a48af258f020e107fc677cd3fbabcc2399f520ab16`, retained `REPORT_ONLY` and returned empty repeat plans. Windows covers Antigravity, Claude Code, Codex and OpenCode. WSL covers the first three. Production rollback preflight covered 6/6 and 5/5 targets respectively. Actual rollback ran in isolated homes.
 
 [CI](https://github.com/Koooki3/Engineering-Infrastructure/actions/runs/48934265744) passed all four jobs. Of 183 local tests, Windows passed 180 and skipped 3, WSL passed 182 and skipped 1. The previous controller reported no guard findings and `REVIEW_REQUIRED` for six controls in observe mode. The diff received separate read-only review. [Counterexamples and bounds](../../docs/governance/requirements-eval-ledger.md#现场反例与检查边界) cover rename counts, fetch cache identity and PowerShell reset ordering.
