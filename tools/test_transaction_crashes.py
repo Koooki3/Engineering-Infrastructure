@@ -306,6 +306,102 @@ class TransactionCrashTests(unittest.TestCase):
         self.assertEqual((dst_dir / "a.txt").read_bytes(), b"external dir")
         self.assertEqual((src_dir / "a.txt").read_bytes(), b"candidate")
 
+    def test_scratch_must_be_private_and_outside_every_target(self):
+        base = self.fixture()
+        root, target = base / "state", base / "new"
+        scratch = base / (".ei-" + "1" * 32 + "-0")
+        scratch.mkdir()
+        note = scratch / "note"
+        note.write_bytes(b"retain")
+        with store.locked(root), patch.object(store.uuid, "uuid4") as uid:
+            uid.return_value.hex = "1" * 32
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                store.transact(root, [(target, None, b"new"), (note, store.signature(note), b"retain")])
+            with self.assertRaisesRegex(ValueError, "scratch"):
+                store.transact(root, [(target, None, b"new")])
+            self.assertEqual(note.read_bytes(), b"retain")
+            journal = root / "pending.json"
+            self.assertFalse(journal.exists())
+            records = [{"dest": str(target), "scratch": str(scratch), "before": None,
+                        "after": store.describe(b"new")},
+                       {"dest": str(note), "scratch": str(scratch / (scratch.name[:-1] + "1")),
+                        "before": store.signature(note), "after": None}]
+            store.atomic(journal, store.encode(records))
+            with self.assertRaisesRegex(ValueError, "overlap"):
+                store.validate_recovery(journal)
+            self.assertEqual(note.read_bytes(), b"retain")
+            self.assertEqual(store.read_json(journal), records)
+
+    def test_occupied_scratch_file_or_dangling_link_is_preserved(self):
+        base = self.fixture()
+        root, scratch = base / "state", base / (".ei-" + "2" * 32 + "-0")
+        with store.locked(root), patch.object(store.uuid, "uuid4") as uid:
+            uid.return_value.hex = "2" * 32
+            scratch.write_bytes(b"retain")
+            for linked in (False, True):
+                if linked:
+                    if os.name == "nt":
+                        break  # Windows symlink creation can require elevated privileges.
+                    scratch.unlink()
+                    scratch.symlink_to("missing")
+                with self.assertRaisesRegex(ValueError, "scratch"):
+                    store.transact(root, [(base / "new", None, b"new")])
+                self.assertFalse((root / "pending.json").exists())
+                self.assertEqual(os.readlink(scratch) if linked else scratch.read_bytes(),
+                                 "missing" if linked else b"retain")
+
+    def test_reserved_paths_are_never_payloads(self):
+        root = self.fixture() / "state"
+        with store.locked(root):
+            for name in ("writer.lock", "pending.json", "history/saved.json"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "overlap"):
+                    store.transact(root, [(root / name, None, b"data")])
+
+    def test_history_identity_and_store_are_bound_before_rollback(self):
+        base = self.fixture()
+        root = base / "state"
+        with store.locked(root):
+            txn = store.transact(root, [(base / "new", None, b"new")])
+            journal = root / "history" / (txn + ".json")
+            copy = journal.with_name("other.json")
+            copy.write_bytes(journal.read_bytes())
+            with self.assertRaisesRegex(ValueError, "history path"):
+                store.rollback(root, copy)
+            with self.assertRaisesRegex(ValueError, "different store"):
+                store.rollback(base, journal)
+            self.assertEqual((base / "new").read_bytes(), b"new")
+            store.rollback(root, journal)
+            self.assertFalse((base / "new").exists())
+
+    def test_admission_matches_model_on_disk(self):
+        from test_recovery_model import OPERATIONS, State, PENDING, HISTORY, recovery_admitted
+        from itertools import product
+
+        base = self.fixture()
+        dest, scratch = base / "dest", base / (".ei-" + "1" * 32 + "-0")
+        scratch.mkdir()
+        journal = base / "pending.json"
+        values = (None, "original", "replacement", "foreign")
+        signatures = {v: store.describe(v.encode() if v else None) for v in values}
+        for target, backup, held in product(values, repeat=3):
+            for path, value in zip((dest, scratch / "old", scratch / "holding"), (target, backup, held)):
+                if value is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    path.write_bytes(value.encode())
+            for op in OPERATIONS.values():
+                journal.write_bytes(store.encode([dict(dest=str(dest), scratch=str(scratch),
+                                                       before=signatures[op.before], after=signatures[op.after])]))
+                for kind in (PENDING, HISTORY):
+                    image = State(target, backup=backup, held=held, journal=kind, scratch=True)
+                    try:
+                        store.validate_recovery(journal, check_all=kind == HISTORY)
+                    except ValueError:
+                        admitted = False
+                    else:
+                        admitted = True
+                    self.assertEqual(admitted, recovery_admitted(op, image), (op, image))
+
     def test_uncoordinated_creation_before_activation_is_not_clobbered(self):
         base = self.fixture()
         root, target = base / "state", base / "new-target.txt"

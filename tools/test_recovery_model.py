@@ -450,6 +450,26 @@ class RecoveryModelTests(unittest.TestCase):
 
 
 class TransactionCompositionTests(unittest.TestCase):
+    def test_local_closure_for_arbitrary_disjoint_products(self):
+        # Any interruption freezes each coordinate in P. A journal change
+        # H -> P changes no bytes, so H must also be a subset of P.
+        for op in OPERATIONS.values():
+            states = explore(op)
+            pending = {s.image() for s in states if s.journal == PENDING}
+            history = {s.image() for s in states if s.journal == HISTORY}
+            self.assertTrue(history and history <= pending)
+            self.assertIn(TargetImage(op.before), pending)
+            for image in pending:
+                state = State(**vars(image), journal=PENDING, phase="validate recovery")
+                visited = set()
+                while state.phase != "retire journal":
+                    self.assertNotIn(state, visited)
+                    visited.add(state)
+                    self.assertTrue(recovery_admitted(op, state))
+                    state = advance(op, state)
+                    self.assertIn(state.image(), pending)
+                self.assertEqual(state.image(), TargetImage(op.before))
+
     def assert_transaction_protocol(self, operations, traces, step=advance_transaction):
         before = tuple(op.before for op in operations)
         after = tuple(op.after for op in operations)

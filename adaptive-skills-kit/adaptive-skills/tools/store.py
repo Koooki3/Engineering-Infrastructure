@@ -255,7 +255,11 @@ def describe(payload):
     return None
 
 
-def check_disjoint_targets(paths):
+def check_disjoint_targets(root, paths, records):
+    # Cleanup owns entire scratch subtrees. Neither they nor the writer's
+    # control paths may contain a payload, even an unchanged one.
+    paths = [*paths, *(rec['scratch'] for rec in records),
+             root / 'pending.json', root / 'history', root / 'writer.lock']
     normalized = [Path(os.path.abspath(path)) for path in paths]
     unique = set(normalized)
     if len(unique) != len(normalized) or any(parent in unique for path in unique for parent in path.parents):
@@ -283,7 +287,10 @@ def read_journal(journal):
             if sig is not None and (not isinstance(sig, list) or len(sig) != 2
                                     or sig[0] not in ('file', 'tree', 'link') or not isinstance(sig[1], str)):
                 raise ValueError('Invalid transaction signature')
-    check_disjoint_targets(seen)
+    root = journal.parent if journal.name == 'pending.json' else journal.parent.parent
+    if journal.name != 'pending.json' and journal != root / 'history' / f'{transaction}.json':
+        raise ValueError('Transaction history path does not match its records')
+    check_disjoint_targets(root, seen, records)
     return records
 
 
@@ -339,6 +346,8 @@ def recover(journal):
 
 
 def rollback(root, journal):
+    if journal.parent != root / 'history':
+        raise ValueError('Rollback journal belongs to a different store')
     validate_recovery(journal, check_all=True)
     pending = root / 'pending.json'
     replace(journal, pending, vacant=True)
@@ -353,21 +362,24 @@ def transact(root, changes):
         raise ValueError('An interrupted transaction needs recover first')
     records = []
     payloads = []
-    destinations = []
+    changes = list(changes)
     for dest, before, payload in changes:
-        check_path(dest, include_leaf=False)
-        destinations.append(dest)
-        if signature(dest) != before:
-            raise ValueError(f"Target changed since planning: {dest}")
         after = describe(payload)
         if before != after:
             records.append({'dest': str(dest), 'scratch': str(dest.parent / f'.ei-{txn}-{len(records)}'),
                             'before': before, 'after': after})
             payloads.append(payload)
     # A replacement can change an unchanged child target even if no child record was staged.
-    check_disjoint_targets(destinations)
+    check_disjoint_targets(root, (dest for dest, _, _ in changes), records)
+    for dest, before, _ in changes:
+        check_path(dest, include_leaf=False)
+        if signature(dest) != before:
+            raise ValueError(f"Target changed since planning: {dest}")
     if not records:
         return None
+    if any(os.path.lexists(rec['scratch']) for rec in records):
+        raise ValueError('Transaction scratch already exists')
+    check_path(root / 'history')
     atomic(journal, encode(records))
     try:
         for rec, payload in zip(records, payloads):
