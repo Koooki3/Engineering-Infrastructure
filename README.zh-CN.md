@@ -1,6 +1,6 @@
 # Engineering-Infrastructure
 
-[English](README.md) · [快速开始](#快速开始) · [动手试试](#亲眼看一次验证失效) · [实测结果](#实测结果) · [本地验证](#本地验证)
+[English](README.md) · [快速开始](#快速开始) · [架构](#架构与三套-kit) · [动手试试](#亲眼看一次验证失效) · [实测结果](#实测结果) · [本地验证](#本地验证)
 
 **Agent 说测试通过了。你正在用的，还是它测过的那个版本吗？**
 
@@ -26,11 +26,11 @@ python tools/setup.py verify
 
 | 调用入口 | 何时使用与核对内容 |
 | --- | --- |
-| [engineering-workflow](engineering-workflow-kit/README.md) |修复缺陷、集成或部署，核对风险级别、工作树、指定检查和实际运行版本 |
-| [adaptive-skills](adaptive-skills-kit/README.md) |补齐缺少的能力，核对本机命中项、来源指纹和授权条件 |
-| [pr-authoring](pr-authoring-kit/README.md) |准备上游贡献，核对上游规范、双语正文和离线检查 |
+| [engineering-workflow](engineering-workflow-kit/README.md) | 修复缺陷、集成或部署，核对风险级别、工作树、指定检查和实际运行版本 |
+| [adaptive-skills](adaptive-skills-kit/README.md) | 补齐缺少的能力，核对本机命中项、来源指纹和授权条件 |
+| [pr-authoring](pr-authoring-kit/README.md) | 准备上游贡献，核对上游规范、双语正文和离线检查 |
 
-小修可走快速路径。部署时，项目契约提供构建、测试、安装和探测命令。[生命周期指南](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) 说明如何确认运行实例对应候选版本，以及怎样恢复旧版。
+部署时，项目契约提供构建、测试、安装和探测命令。[生命周期指南](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) 说明如何确认运行实例对应候选版本，以及怎样恢复旧版。
 
 ## 亲眼看一次验证失效
 
@@ -38,8 +38,10 @@ python tools/setup.py verify
 
 ```mermaid
 flowchart LR
-  A["执行检查"] --> B["记录输入摘要"]
-  B --> C{"内容一致？"}
+  A["记录输入摘要"] --> B["执行检查"]
+  B -->|失败| F["FAIL"]
+  style F fill:#ffe4e6,stroke:#be123c,color:#881337
+  B -->|成功| C{"复核时输入一致？"}
   C -->|是| D["PASS"]
   C -->|否| E["STALE"]
   classDef ok fill:#ccfbef,stroke:#087663,color:#06483c
@@ -82,9 +84,7 @@ python -B ewk.py check --evidence evidence-demo.json --require parse
 
 ## 本地验证
 
-以下命令均在仓库根目录执行。
-
-使用原生 Python 3.9+ 运行全套离线测试：
+在仓库根目录使用原生 Python 3.9+ 运行全套离线测试：
 
 ```sh
 python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
@@ -108,4 +108,6 @@ python -B evaluation/lifecycle.py
 - **工作流参考**：[项目生命周期](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) · [专项方法](engineering-workflow-kit/engineering-workflow/references/specialized-methods.md) · [验证规范](engineering-workflow-kit/engineering-workflow/references/verification.md) · [纠正阶梯](engineering-workflow-kit/engineering-workflow/references/correction-ladder.md) · [已蒸馏通用经验](engineering-workflow-kit/engineering-workflow/references/lessons.md)
 - **运维与治理**：[BOOTSTRAP](BOOTSTRAP.md) · [OPTIMIZE](OPTIMIZE.md) · [实机验收记录](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [多 Agent 协作手册](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md) · [治理与证据台账](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md)
 
-[贡献指南](CONTRIBUTING.md) · [变更记录](CHANGELOG.md) · [图稿](docs/diagrams) · [Apache-2.0](LICENSE)
+**参考资料**：[Lauren Tan 的工程演讲](https://ai.engineer/code/2026/talks/lauren-tan) · [OpenAI 工程实践](https://openai.com/index/harness-engineering/) · [Agent Skills 规范](https://agentskills.io/specification)
+
+[贡献指南](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/CONTRIBUTING.md) · [变更记录](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/CHANGELOG.md) · [图稿](https://github.com/Koooki3/Engineering-Infrastructure/tree/main/docs/diagrams) · [Apache-2.0](LICENSE)

@@ -94,7 +94,7 @@ def _file_digest(path):
     return h.hexdigest()
 
 
-def _tree_digests(root, prefix='', _checked=False):
+def _tree_digests(root, prefix='', _checked=False, strict_dirs=False):
     if not _checked:
         check_path(root)
     if not root.is_dir():
@@ -112,7 +112,10 @@ def _tree_digests(root, prefix='', _checked=False):
             continue
         rel = f"{prefix}{name}"
         if stat.S_ISDIR(attrs.st_mode):
-            hashes.update(_tree_digests(path, f"{rel}/", _checked=True))
+            children = _tree_digests(path, f"{rel}/", _checked=True, strict_dirs=strict_dirs)
+            if strict_dirs and not children:
+                raise ValueError(f"Transaction tree drift: directory has no tracked files: {path}")
+            hashes.update(children)
         elif stat.S_ISREG(attrs.st_mode):
             if attrs.st_size > 8_000_000:
                 raise ValueError(f"File exceeds size limit: {path}")
@@ -126,13 +129,13 @@ def fingerprint(payload):
     return digest(encode({name: digest(content) for name, content in payload.items()}))
 
 
-def signature(path):
+def signature(path, *, strict_dirs=False):
     if not os.path.lexists(path):
         return None
     if link(path):
         return ["link", os.readlink(path)]
     if path.is_dir():
-        return ["tree", digest(encode(_tree_digests(path)))]
+        return ["tree", digest(encode(_tree_digests(path, strict_dirs=strict_dirs)))]
     if not path.is_file():
         raise ValueError(f"Unsupported target: {path}")
     return ["file", _file_digest(path)]
@@ -298,8 +301,8 @@ def recovery_target(rec, dest, scratch):
     check_path(dest, include_leaf=False)
     check_path(scratch)
     before, after = rec['before'], rec['after']
-    current, backup = signature(dest), signature(scratch / 'old')
-    held = signature(scratch / 'holding')
+    current, backup = signature(dest, strict_dirs=True), signature(scratch / 'old', strict_dirs=True)
+    held = signature(scratch / 'holding', strict_dirs=True)
     if backup is not None and backup != before:
         raise ValueError(f"Rollback backup drift: {dest}")
     if ((current != before and (current not in (after, None) or backup != before))
@@ -319,6 +322,17 @@ def validate_recovery(journal, check_all=False):
     return records
 
 
+def _move_verified(dest, saved, expected, error):
+    replace(dest, saved, vacant=True)
+    try:
+        if signature(saved, strict_dirs=True) != expected:
+            raise ValueError(f"{error}: {dest}")
+    except (OSError, ValueError):
+        if not os.path.lexists(dest):
+            replace(saved, dest, vacant=True)
+        raise
+
+
 def recover(journal):
     records = validate_recovery(journal)
     for rec in reversed(records):
@@ -327,11 +341,8 @@ def recover(journal):
         current, held = recovery_target(rec, dest, scratch)
         if current != rec['before'] and current is not None:
             scratch.mkdir(mode=0o700, exist_ok=True)
-            replace(dest, holding, vacant=True)
-            held = signature(holding)
-            if held != rec['after']:
-                replace(holding, dest, vacant=True)
-                raise ValueError(f"Rollback refused because target drifted: {dest}")
+            held = rec['after']
+            _move_verified(dest, holding, held, "Rollback refused because target drifted")
             current = None
         if held is not None:
             # Only verified replacement bytes can enter resumable scratch cleanup.
@@ -373,7 +384,7 @@ def transact(root, changes):
     check_disjoint_targets(root, (dest for dest, _, _ in changes), records)
     for dest, before, _ in changes:
         check_path(dest, include_leaf=False)
-        if signature(dest) != before:
+        if signature(dest, strict_dirs=True) != before:
             raise ValueError(f"Target changed since planning: {dest}")
     if not records:
         return None
@@ -389,19 +400,14 @@ def transact(root, changes):
             if isinstance(payload, bytes) and os.name != 'nt':
                 mode = stat.S_IMODE(dest.stat().st_mode) if rec['before'] and rec['before'][0] == 'file' else 0o600
                 (scratch / 'new').chmod(mode)
-            if signature(scratch / 'new') != rec['after'] or signature(dest) != rec['before']:
+            if signature(scratch / 'new', strict_dirs=True) != rec['after'] or signature(dest, strict_dirs=True) != rec['before']:
                 raise ValueError(f"Pre-activation integrity check failed: {dest}")
             if rec['before'] is not None:
-                old = scratch / 'old'
-                replace(dest, old, vacant=True)
-                if signature(old) != rec['before']:
-                    if not os.path.lexists(dest):
-                        replace(old, dest, vacant=True)
-                    raise ValueError(f"Saved target drifted during activation: {dest}")
+                _move_verified(dest, scratch / 'old', rec['before'], "Saved target drifted during activation")
             if payload is not None:
                 replace(scratch / 'new', dest, vacant=True)
         for rec in records:
-            if signature(Path(rec['dest'])) != rec['after']:
+            if signature(Path(rec['dest']), strict_dirs=True) != rec['after']:
                 raise ValueError(f"Post-activation integrity check failed: {rec['dest']}")
         history = root / 'history' / f'{txn}.json'
         history.parent.mkdir(exist_ok=True)

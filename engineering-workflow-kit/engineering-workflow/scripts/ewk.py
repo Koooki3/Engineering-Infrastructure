@@ -141,12 +141,22 @@ def state_id(repo, exclude=(), _depth=0):
         if _norm(path) in skip or ".ewk" in git_path.split("/"):
             continue
         try:
-            mode = os.lstat(path).st_mode
+            attrs = os.lstat(path)
+            mode = attrs.st_mode
             if stat.S_ISLNK(mode):
                 add(b"L", raw, os.fsencode(os.readlink(path)))
             elif stat.S_ISREG(mode):
+                execute = mode & 0o111
+                if execute:
+                    add(b"X", bytes([execute]))
+                # Preserve length framing without allocating the entire file.
+                add(b"U", raw)
+                h.update(attrs.st_size.to_bytes(8, "big"))
                 with open(path, "rb") as f:
-                    add(b"U", raw, f.read())
+                    for block in iter(lambda: f.read(1024 * 1024), b""):
+                        h.update(block)
+                    if f.tell() != attrs.st_size:
+                        return None
             else:
                 return None
         except OSError:

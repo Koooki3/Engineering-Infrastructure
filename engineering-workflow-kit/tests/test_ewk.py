@@ -67,6 +67,16 @@ class Repo(unittest.TestCase):
 
 
 class TestRunCheck(Repo):
+    @unittest.skipIf(os.name == "nt", "POSIX permission bits")
+    def test_untracked_execution_mode_invalidates_evidence(self):
+        path = self.write("probe", "#!/bin/sh\nexit 0\n")
+        os.chmod(path, 0o644)
+        self.assertEqual(self.run_ok("mode").returncode, 0)
+        for mode, valid in ((0o644, True), (0o755, False), (0o644, True)):
+            os.chmod(path, mode)
+            result = ewk("check", "--evidence", self.ev, "--repo", self.repo)
+            self.assertEqual(result.returncode == 0, valid, result.stdout + result.stderr)
+
     def test_pass_then_check_ok(self):
         self.assertEqual(self.run_ok("t1").returncode, 0)
         self.assertEqual(ewk("check", "--evidence", self.ev, "--repo", self.repo).returncode, 0)
@@ -108,7 +118,7 @@ class TestRunCheck(Repo):
     def test_state_distinguishes_tagged_untracked_names_from_gitlinks(self):
         git(self.repo, "update-index", "--skip-worktree", "a.txt")
         name = "160000 notes [1].txt"
-        data = b"untracked data\n"
+        data = bytes(1024 * 1024) + b"untracked data\n"
         self.write(name, data, mode="wb")
         self.assertEqual(self.run_ok("tagged-state").returncode, 0)
         digest = hashlib.sha256(b"U")

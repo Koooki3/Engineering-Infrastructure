@@ -1,6 +1,6 @@
 # Engineering-Infrastructure
 
-[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Try it](#see-a-check-go-stale) · [Results](#measured-results) · [Verification](#verification)
+[简体中文](README.zh-CN.md) · [Quick start](#quick-start) · [Architecture](#architecture) · [Try it](#see-a-check-go-stale) · [Results](#measured-results) · [Verification](#verification)
 
 **Your agent says the tests passed. Are you running the version it tested?**
 
@@ -30,7 +30,7 @@ Look for `integrity: OK`, then repeat the plan and expect `changes: []`. Open a 
 | [adaptive-skills](adaptive-skills-kit/README.md) | Find a missing capability. Installed matches, source pins and review requirements |
 | [pr-authoring](pr-authoring-kit/README.md) | Prepare a contribution. Upstream conventions, bilingual copy and offline lint |
 
-A small fix can take the fast path. A deployment needs a project contract with build, test, install and probe commands. The [lifecycle guide](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) shows how to bind a running instance to its candidate and recover a previous version.
+For deployment, define build, test, install and probe commands in the project contract. The [lifecycle guide](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) covers runtime identity and recovery.
 
 ## See a check go stale
 
@@ -38,8 +38,10 @@ A build input can change while Git stays clean. EI can record its SHA-256 alongs
 
 ```mermaid
 flowchart LR
-  A["Run check"] --> B["Save input hash"]
-  B --> C{"Same bytes?"}
+  A["Hash input"] --> B["Run check"]
+  B -->|Failure| F["FAIL"]
+  style F fill:#ffe4e6,stroke:#be123c,color:#881337
+  B -->|Success| C{"Same input at recheck?"}
   C -->|Yes| D["PASS"]
   C -->|No| E["STALE"]
   classDef ok fill:#ccfbef,stroke:#087663,color:#06483c
@@ -82,7 +84,7 @@ Use a new evidence file for the next verification cycle. Give independent steps 
 
 ## Verification
 
-Return to the repository root and run the offline verification suite with native Python 3.9+:
+Run the offline suite from the repository root with native Python 3.9+:
 
 ```sh
 python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
@@ -107,4 +109,4 @@ python -B evaluation/lifecycle.py
 - **Operations & governance** · [BOOTSTRAP](BOOTSTRAP.md) · [OPTIMIZE](OPTIMIZE.md) · [Operational evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Multi-agent playbook](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/multi-agent-playbook.md) · [Governance ledger](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md)
 - **Prior work** · [Lauren Tan's engineering talk](https://ai.engineer/code/2026/talks/lauren-tan) · [OpenAI harness engineering](https://openai.com/index/harness-engineering/) · [Agent Skills specification](https://agentskills.io/specification)
 
-[Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md) · [Apache-2.0](LICENSE)
+[Contributing](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/CONTRIBUTING.md) · [Changelog](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/CHANGELOG.md) · [Diagrams](https://github.com/Koooki3/Engineering-Infrastructure/tree/main/docs/diagrams) · [Apache-2.0](LICENSE)
