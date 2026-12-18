@@ -355,11 +355,13 @@ def main(argv=None):
                           stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           timeout=10, check=True).stdout.decode('ascii').strip()
     version = git_version(git_env)
-    evaluation_root = ROOT / 'evaluation'
-    evaluation_root.mkdir(parents=True, exist_ok=True)
     scenarios = []
     try:
-        with tempfile.TemporaryDirectory(prefix='.lifecycle-eval-', dir=evaluation_root) as temp_name:
+        # Parallel evidence readers must never fingerprint transient worktrees.
+        temp = Path(tempfile.gettempdir()).resolve()
+        if temp.is_relative_to(ROOT):
+            raise RuntimeError('Set the temporary directory outside the checkout')
+        with tempfile.TemporaryDirectory(prefix='.lifecycle-eval-', dir=temp) as temp_name:
             fixture_root = Path(temp_name)
             lifecycle_rows = []
             try:
@@ -395,7 +397,7 @@ def main(argv=None):
         'environment': {'python': sys.version.split()[0], 'git': version, 'platform': platform.system()},
         'method': {
             'fixture_git_commit_dates': FIXED_DATE,
-            'fixture_scope': 'temporary local Git worktrees under evaluation/; removed on exit',
+            'fixture_scope': 'temporary local Git worktrees outside the checkout; removed on exit',
             'network': 'not used; adaptive discovery is forced through a closed loopback proxy',
             'model_trials': 'not run',
             'timings': 'not collected',
