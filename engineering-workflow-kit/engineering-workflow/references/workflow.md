@@ -18,6 +18,8 @@
 | Deliver | 变更清单、证据、风险、状态；需要 PR 调 `pr-authoring`；远程动作须授权 | 用户拿到可核对的交付报告 | 证据过期 → 重新 Verify |
 | Learn | 只在有新发现时：补回归、修约束、更新现有能力 | 无新发现则不产出文档 | — |
 
+对协议、数据划分或评估器等必需输入，运行时逐项指定 `run --input FILE`，验收时从独立清单逐项指定 `check --require-input ID FILE`。仅用 `--require ID` 无法发现漏报的输入。
+
 ## 状态
 
 任务状态与检查状态分开记。词表：`PLANNED / IN_PROGRESS / PASS / FAIL / BLOCKED / NOT_RUN / NOT_APPLICABLE / PENDING`。旧有失败要给基线证据并说明影响，不能静默跳过。

@@ -394,6 +394,7 @@ def cmd_check(a):
     repo = os.path.abspath(a.repo)
     cur = state_id(repo, (ev_path, ev_path + ".tmp"))
     problems, seen = [], {}
+    bound = set()
     for r in data["records"]:
         if not isinstance(r, dict):
             problems.append(f"malformed record: {r!r}")
@@ -437,11 +438,21 @@ def cmd_check(a):
                     base = input_directory(repo, r.get("cwd"), recorded)
                     current = input_hashes(base, recorded, ev_path)
                     for name in recorded:
+                        bound.add((rid, _norm(os.path.join(base, name))))
                         if recorded[name] != current[name]:
                             problems.append(f"{rid}: STALE input {name!r}; re-run")
                 except ValueError as err:
                     problems.append(f"{rid}: STALE input; {err}")
-    for rid in (item for group in a.require for item in group.split(",")):
+    required = [item for group in a.require for item in group.split(",")]
+    for rid, name in a.require_input:
+        required.append(rid)
+        path = os.path.join(repo, name)
+        try:
+            if not stat.S_ISREG(os.lstat(path).st_mode) or (rid, _norm(path)) not in bound:
+                problems.append(f"{rid}: missing required input {name!r}")
+        except (OSError, ValueError) as err:
+            problems.append(f"{rid}: unavailable required input {name!r}: {err}")
+    for rid in dict.fromkeys(required):
         if not rid.strip():
             problems.append("--require needs a nonempty ID in every position")
             continue
@@ -869,6 +880,8 @@ def main(argv=None):
     c = sp.add_parser("check", help="validate evidence against current state")
     c.add_argument("--evidence", required=True)
     c.add_argument("--repo", default=".")
+    c.add_argument("--require-input", action="append", nargs=2, default=[], metavar=("ID", "FILE"),
+                   help="require a PASS that fingerprinted FILE (relative to --repo, repeatable)")
     c.add_argument("--require", action="append", default=[], help="required PASS IDs, comma-separated or repeated")
     c.add_argument("--allow-unbound", action="store_true", help="accept PASS records with no git state (non-git dirs)")
     g = sp.add_parser("guard", help="mechanical diff checks")

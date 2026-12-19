@@ -56,10 +56,12 @@ In a **disposable, fresh clone** run these commands from the root, stopping on a
 cd engineering-workflow-kit/engineering-workflow/scripts
 python -c "open('evidence-data.json','x').write('1')"
 python -B ewk.py run --id parse --evidence evidence-demo.json --input evidence-data.json -- python -m json.tool evidence-data.json
-python -B ewk.py check --evidence evidence-demo.json --require parse
+python -B ewk.py check --evidence evidence-demo.json --require-input parse evidence-data.json
 python -c "open('evidence-data.json','a').write('0')"
-python -B ewk.py check --evidence evidence-demo.json --require parse
+python -B ewk.py check --evidence evidence-demo.json --require-input parse evidence-data.json
 ```
+
+Repeat `--require-input ID FILE` for each mandatory file relative to the check repository. This requires that specific ID to pass and fingerprint the file. It does not prove the command consumed it.
 
 Use a new evidence file for the next verification cycle. Give independent steps their own IDs and require each one. A batch exit code alone cannot establish which steps passed.
 

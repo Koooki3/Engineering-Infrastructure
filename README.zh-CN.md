@@ -56,10 +56,12 @@ flowchart LR
 cd engineering-workflow-kit/engineering-workflow/scripts
 python -c "open('evidence-data.json','x').write('1')"
 python -B ewk.py run --id parse --evidence evidence-demo.json --input evidence-data.json -- python -m json.tool evidence-data.json
-python -B ewk.py check --evidence evidence-demo.json --require parse
+python -B ewk.py check --evidence evidence-demo.json --require-input parse evidence-data.json
 python -c "open('evidence-data.json','a').write('0')"
-python -B ewk.py check --evidence evidence-demo.json --require parse
+python -B ewk.py check --evidence evidence-demo.json --require-input parse evidence-data.json
 ```
+
+每个必需文件分别写一项 `--require-input ID FILE`，路径相对检查仓库解析。指定检查必须通过并记录该文件指纹。命令是否实际使用它仍需单独验证。
 
 下一轮验证使用新的证据文件。需要独立验收的步骤分别分配 ID，再逐一要求通过。批处理总退出码无法说明其中每一步的结果。
 
