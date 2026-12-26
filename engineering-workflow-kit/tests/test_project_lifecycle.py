@@ -561,3 +561,19 @@ sys.exit(entry(['--repo', repo, *argv]))
         self.git('update-ref', '-d', tracking)
         missing = self.cli('inspect')
         self.assertEqual((missing['tracking'], missing['ahead_behind'], missing['merge_base']), (None, None, None))
+
+    def test_integrate_rejects_missing_registered_worktree_before_recording_task(self):
+        linked = self.root / 'linked'
+        moved = self.root / 'moved'
+        self.git('worktree', 'add', '--detach', str(linked), self.base)
+        linked.rename(moved)
+        before = self.git('worktree', 'list', '--porcelain')
+        snapshot = self.cli('inspect', '--event', 'start')
+        self.assertEqual([entry['worktree'] for entry in snapshot['worktrees'] if 'prunable' in entry],
+                         [linked.as_posix()])
+        self.cli('integrate', 'collision', '--path', str(linked), '--owner', 'fixture',
+                 '--base', 'refs/heads/main', blocked=True)
+        self.assertFalse((self.state / 'tasks/collision.json').exists())
+        self.assertEqual(self.git('worktree', 'list', '--porcelain'), before)
+        self.assertTrue(moved.is_dir())
+        moved.rename(linked)

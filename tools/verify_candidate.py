@@ -178,7 +178,7 @@ def verify(args):
         local_re,
         read_blob,
         max_instruction_bytes=max_instruction_bytes,
-        instruction_files=instruction_files,
+        instruction_files=instruction_files if "instruction_files" in policy else None,
         strict_instruction_inventory=strict_inventory,
         repo_files=repo_files,
         read_base_blob=read_base_blob,

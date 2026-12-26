@@ -514,6 +514,9 @@ class TestReviewRegressions(Repo):
         git(self.repo, "add", "-A")
         self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 1)
 
+        git(self.repo, "config", "color.ui", "always")
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 1)
+
     def test_relative_executable_resolves_against_repo(self):
         name = "tool.cmd" if os.name == "nt" else "tool.sh"
         header = "@echo off\n" if os.name == "nt" else "#!/bin/sh\n"
@@ -721,6 +724,12 @@ class TestGuard(Repo):
         os.unlink(os.path.join(self.repo, "sub", "CLAUDE.md"))
         os.unlink(os.path.join(self.repo, ".cursor", "rules", "extra.md"))
         self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
+        os.unlink(os.path.join(self.repo, "AGENTS.md"))
+        missing = ewk("guard", "--repo", self.repo, "--worktree-only")
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("AGENTS.md", missing.stdout)
+        self.write(".ewk.json", json.dumps({"strict_instruction_inventory": True}))
+        self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 0)
         # Invalid non-boolean strict_instruction_inventory fails closed with exit 2.
         self.write(".ewk.json", json.dumps({"strict_instruction_inventory": "yes"}))
         self.assertEqual(ewk("guard", "--repo", self.repo, "--worktree-only").returncode, 2)
@@ -757,6 +766,9 @@ class TestGuard(Repo):
             ewk("guard", "--repo", self.repo, "--worktree-only", "--max-instruction-bytes", "0").returncode, 2
         )
         for bad_conf in (
+            {"bases": "main"},
+            {"protected_paths": "work/"},
+            {"local_path_re": "["},
             {"max_instruction_bytes": True},
             {"max_instruction_bytes": -10},
             {"instruction_files": ["../escape.md"]},

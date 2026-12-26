@@ -4,13 +4,13 @@
 
 **Your agent says the tests passed. Are you running the version it tested?**
 
-Engineering-Infrastructure (EI) connects a Git checkout, the inputs a check used and the artifact that actually runs. Install once in each Windows or WSL user environment. Projects keep their own build commands, tests and release policies.
+Engineering-Infrastructure (EI) links checkouts, verification inputs and running artifacts. Install per Windows or WSL user environment. Projects retain their build, test and release policies.
 
 ![Inspect the workspace, verify the result, then deliver with a recovery path.](docs/diagrams/engineering-infrastructure.png)
 
 ## Quick start
 
-From a reviewed checkout, use Python 3.9+ and Git 2.31+. The CLI uses the Python standard library. Select the agents you use and review the paths in the plan before applying.
+From a reviewed checkout, use Python 3.9+ and Git 2.31+. Select your agents and review the plan paths before applying. The CLI uses the standard library.
 
 ```sh
 python tools/setup.py plan --agents codex claude opencode antigravity
@@ -18,7 +18,7 @@ python tools/setup.py apply --agents codex claude opencode antigravity
 python tools/setup.py verify
 ```
 
-Look for `integrity: OK`, then repeat the plan and expect `changes: []`. Open a fresh agent session in an empty folder and check for the three Skills below. On WSL, keep state on a native filesystem that supports atomic no-replace moves.
+Expect `integrity: OK` and `changes: []` on a repeat plan. Check Skill discovery in a fresh agent session. On WSL, use a native filesystem supporting atomic no-replace moves.
 
 [Paths and migration](BOOTSTRAP.md) · [Maintenance and rollback](OPTIMIZE.md)
 
@@ -30,7 +30,7 @@ Look for `integrity: OK`, then repeat the plan and expect `changes: []`. Open a 
 | [adaptive-skills](adaptive-skills-kit/README.md) | Find a missing capability. Installed matches, source pins and review requirements |
 | [pr-authoring](pr-authoring-kit/README.md) | Prepare a contribution. Upstream conventions, bilingual copy and offline lint |
 
-For deployment, define build, test, install and probe commands in the project contract. The [lifecycle guide](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) covers runtime identity and recovery.
+Define build, test, install and probe commands in the project contract. The [lifecycle guide](engineering-workflow-kit/engineering-workflow/references/lifecycle.md) covers runtime identity and recovery.
 
 ## See a check go stale
 
@@ -41,7 +41,9 @@ flowchart LR
   A["Hash input"] --> B["Run check"]
   B -->|Failure| F["FAIL"]
   style F fill:#ffe4e6,stroke:#be123c,color:#881337
-  B -->|Success| C{"Same input at recheck?"}
+  B -->|Success| G{"Input bound to ID?"}
+  G -->|No| F
+  G -->|Yes| C{"Input unchanged?"}
   C -->|Yes| D["PASS"]
   C -->|No| E["STALE"]
   classDef ok fill:#ccfbef,stroke:#087663,color:#06483c
@@ -50,7 +52,7 @@ flowchart LR
   class E stale
 ```
 
-In a **disposable, fresh clone** run these commands from the root, stopping on any unexpected error. Both numbers are valid JSON. The first check passes. After `1` becomes `10`, the last command reports `STALE input` and exits 1. Both demo files are ignored by Git.
+In a **fresh disposable clone**, run from the root. Stop on unexpected errors. The first check passes. Changing valid JSON from `1` to `10` makes the last command report `STALE input` and exit 1. Git ignores both demo files.
 
 ```sh
 cd engineering-workflow-kit/engineering-workflow/scripts
@@ -61,15 +63,15 @@ python -c "open('evidence-data.json','a').write('0')"
 python -B ewk.py check --evidence evidence-demo.json --require-input parse evidence-data.json
 ```
 
-Repeat `--require-input ID FILE` for each mandatory file relative to the check repository. This requires that specific ID to pass and fingerprint the file. It does not prove the command consumed it.
+Repeat `--require-input ID FILE` per required file, relative to `--repo` (default: current directory). The named check must pass and record its fingerprint. Command consumption needs separate verification.
 
-Use a new evidence file for the next verification cycle. Give independent steps their own IDs and require each one. A batch exit code alone cannot establish which steps passed.
+Use a new evidence file per cycle and require each independent step by ID. A batch exit code cannot establish each result.
 
 ## Guarantees & guardrails
 
-- **Repository** · Guard checks changed text for encoding errors, shell line endings and PowerShell exit handling. EI also inventories instruction files via `.ewk.json`. Other projects can opt in with `strict_instruction_inventory`.
-- **Skills** · The [catalog](adaptive-skills-kit/skills%20reference.md) distinguishes bundled, portable and local references. Default `REPORT_ONLY` keeps third-party activation subject to review.
-- **Recovery** · Global updates journal each managed change. Recovery assumes a single writer, private staging paths and atomic moves. Readers can see intermediate states. [Proofs and counterexamples](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md#现场反例与检查边界)
+- **Repository** · Guard checks encoding, shell line endings and PowerShell exits. With `strict_instruction_inventory`, list every instruction file in `instruction_files`. An explicit list also requires every entry to exist.
+- **Skills** · The [catalog](adaptive-skills-kit/skills%20reference.md) distinguishes bundled, portable and local references. `REPORT_ONLY` requires review before third-party activation.
+- **Recovery** · Updates journal managed changes. Recovery requires one writer, private staging and atomic moves. Readers may see intermediate states. [Proofs and counterexamples](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/docs/governance/requirements-eval-ledger.md#现场反例与检查边界)
 
 ## Measured results
 
@@ -79,14 +81,16 @@ Use a new evidence file for the next verification cycle. Give independent steps 
 | Did inspection get faster? | Windows median in EI fell from 282.1 to 262.5 ms over seven paired runs. WSL ranges overlapped. |
 | Did more tasks pass? | The frozen six-task Codex pilot recorded 3/6 in each arm. Full took a median 9.7 seconds longer per pair. |
 
-![Historical paired Codex pilot showing task acceptance and session time by configuration.](docs/diagrams/ei-eval-pilot.png)
+![Codex pilot: acceptance and session time by task and configuration.](docs/diagrams/ei-eval-pilot.png)
+
+The chart shows individual attempts. Prompt-only covers two tasks. ▲ marks a CLI startup failure.
 
 [Workstation evidence](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/engineering-workflow-kit/reports/operational.md) · [Pilot protocol](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/PROTOCOL.md) · [Results and data](https://github.com/Koooki3/Engineering-Infrastructure/blob/main/evaluation/RESULTS.md)
 
 
 ## Verification
 
-Run the offline suite from the repository root with native Python 3.9+:
+From the root, run the offline suite with native Python 3.9+:
 
 ```sh
 python -I -B -W error::ResourceWarning -m unittest discover -s engineering-workflow-kit/tests
@@ -103,7 +107,7 @@ python -B evaluation/analyze.py evaluation/pilot-results.json --check-frozen
 python -B evaluation/lifecycle.py
 ```
 
-`setup.py verify` validates installed files and managed instruction blocks. Verify skill discovery in a fresh target-agent session separately.
+`setup.py verify` checks installed files and managed instructions. Check discovery in a fresh target-agent session.
 
 ## References & project links
 

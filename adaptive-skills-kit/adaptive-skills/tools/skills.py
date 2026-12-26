@@ -324,7 +324,8 @@ def run(args):
         path = source / 'adaptive-skills-kit'
         entries = catalog.catalog(path)
         lock, _ = catalog.core_snapshot(source, entries)
-        generated = {path / 'skills-lock.json': encode(lock), path / 'skills reference.md': catalog.reference(entries, lock)}
+        lock_bytes = (json.dumps(lock, sort_keys=True, ensure_ascii=False, indent=0) + "\n").encode()
+        generated = {path / 'skills-lock.json': lock_bytes, path / 'skills reference.md': catalog.reference(entries, lock)}
         for dest, data in generated.items():
             if args.check:
                 if dest.read_bytes().replace(b'\r\n', b'\n') != data:
