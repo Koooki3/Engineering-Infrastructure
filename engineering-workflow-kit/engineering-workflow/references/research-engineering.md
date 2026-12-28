@@ -49,3 +49,13 @@ python -B scripts/contrast.py audited-trial/plan.json audited-trial/results.json
 ## 与研究流程交接
 
 项目接入 RI 时，可使用其 `python -m ri design DESIGN.json` 选择预算内能区分解释并改变决策的探针，保留 `design_sha256`，再按项目权限经 `python -m ri study` 及现有提案入口执行。未接入时使用项目本地版本化方案和结果摘要。遵守冻结协议、数据权限与留出集边界，原始搜索日志和未发表证明留在授权位置。
+
+## 外部同行评审材料核验
+
+在隔离目录外准备 UTF-8 JSON 清单，`files` 对象逐项列出允许提供的相对路径与小写 SHA256。路径使用 `/`，例如 `{"files":{"proof/result.txt":"<64位小写SHA256>"}}`。在本 Skill 目录执行
+
+```sh
+python -B scripts/review_bundle.py --root REVIEW_DIR --manifest MANIFEST_FILE
+```
+
+退出 0 表示目录中的文件集合及内容与清单一致。漏项、多余项、隐藏项、链接、路径冲突和内容漂移均返回非零。清单必须位于隔离目录外。先人工审查清单与文件内容，确认授权范围及身份信息处理，再由操作员决定是否提供材料。工具只做静态核验，不生成或发送材料，不验证匿名性。核验期间应保持目录只读或由单一操作者管理。
