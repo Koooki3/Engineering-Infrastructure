@@ -808,8 +808,11 @@ STANDARD_PATH = [
 DOC_EXT = {".md", ".txt", ".rst"}
 DOC_ASSET_EXT = {".gif", ".jpeg", ".jpg", ".png", ".svg", ".webp"}
 FLAGS = ["irreversible", "concurrency", "data_migration", "security", "public_release", "perf_critical"]
-TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release")
+TASK_TYPES = ("bug", "feature", "perf", "ui", "concurrency", "release", "research")
 TASK_METHODS = {
+    ("research", "Fast"): ["research-engineering"],
+    ("research", "Standard"): ["research-engineering"],
+    ("research", "Critical"): ["research-engineering", "interrogate-evidence"],
     ("bug", "Critical"): ["interrogate-evidence"],
     ("feature", "Critical"): ["architect-options", "blast-radius-proof", "interrogate-evidence"],
     ("perf", "Fast"): ["benchmark-checklist"],

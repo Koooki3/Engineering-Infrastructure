@@ -23,7 +23,8 @@ reports/                          # 脱敏运行验收与历史决策报告（�
 
 ## 核心用法
 
-- **双维度路由（`ewk.py route`）**：按影响面与风险分级（`Fast / Standard / Critical`，不按行数），可选 `--task-type {bug,feature,perf,ui,concurrency,release}` 输出按需专项方法映射（见 [specialized-methods.md](engineering-workflow/references/specialized-methods.md)）；`concurrency` 与 `release` 禁止降档至 `Fast`。
+- **双维度路由（`ewk.py route`）**：按影响面与风险分级（`Fast / Standard / Critical`，不按行数），可选 `--task-type {bug,feature,perf,ui,concurrency,release,research}` 输出按需专项方法映射（见 [specialized-methods.md](engineering-workflow/references/specialized-methods.md)）；`concurrency` 与 `release` 禁止降档至 `Fast`。
+- **研究工程**：异常解释、算法构造与对照实验见 [research-engineering.md](engineering-workflow/references/research-engineering.md)。确定性示例与检查器位于 `engineering-workflow/examples/contrast_demo.py` 和 `engineering-workflow/scripts/contrast.py`，仅按需使用。
 - **绑定证据（`ewk.py run` / `check`）**：
   ```sh
   python engineering-workflow/scripts/ewk.py run --evidence .ewk/ev.json --id unit --input build/app.bin -- <命令>

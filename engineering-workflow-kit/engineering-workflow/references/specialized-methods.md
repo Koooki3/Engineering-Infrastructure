@@ -4,12 +4,13 @@
 
 ## 1. 双维度按需路由（任务类型 × 风险等级）
 
-以 `Fast / Standard / Critical` 风险等级为主轴，叠加任务类型加载专项方法；`concurrency` 与 `release` 禁止走 `Fast`。命令行可用 `ewk.py route --task-type <bug|feature|perf|ui|concurrency|release>` 获取建议组合。
+以 `Fast / Standard / Critical` 风险等级为主轴，叠加任务类型加载专项方法；`concurrency` 与 `release` 禁止走 `Fast`。命令行可用 `ewk.py route --task-type <bug|feature|perf|ui|concurrency|release|research>` 获取建议组合。
 
 > **本地方法标识说明**：`ewk.py route --task-type` 输出的 `recommended_methods` 均为**本地参考方法标识，而非独立 Skill ID**；Agent 应直接按下列映射读取本地参考章节或执行既有工具，**不得将其误判为缺失 Skill 而触发外部能力检索**。
 
 | Method ID (`recommended_methods`) | 对应本地入口 / 核心动作 |
 |---|---|
+| `research-engineering` | [研究工程](research-engineering.md)，从异常与竞争解释构造可区分的实验 |
 | `benchmark-checklist` | `references/verification.md` 性能声明与 Benchmark 7 项核查 |
 | `hillclimb` | 本文件第 2 节（冻结基线 → `decision.tsv` → 单变量实验循环） |
 | `project-local-verification` | 本文件第 3 节（项目本地 `Launch/Doctor/Drive/Evidence/Cleanup` + Feature Map） |

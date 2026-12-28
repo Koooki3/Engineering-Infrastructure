@@ -57,6 +57,7 @@ Define / Design 阶段遇到实际能力缺口时，调用 `adaptive-skills` 解
 - 阶段细则、多 Agent、长任务、预算与停止：`references/workflow.md`
 - 证据、质量门禁、领域验证（桌面/Web/服务端/ML/安全）、性能声明字段：`references/verification.md`
 - 按需专项方法：`references/specialized-methods.md`
+- `research`：`references/research-engineering.md`
 - 反复错误的纠正阶梯：`references/correction-ladder.md`
 - 已验证的通用规则与适用边界：`references/lessons.md`
 - 模板：`templates/task-card.md`、`templates/delivery.md`
